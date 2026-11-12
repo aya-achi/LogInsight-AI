@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LogInsight AI — Analyse des journaux BGL</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="app">
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="logo">L</div>
+      <div>
+        <h1>LogInsight AI</h1>
+        <p>Analyse de journaux BGL</p>
+      </div>
+    </div>
+    <nav>
+      <button class="nav-btn active" data-view="overview">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+        Vue d'ensemble</button>
+      <button class="nav-btn" data-view="analytics">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg>
+        Analyse des événements</button>
+      <button class="nav-btn" data-view="explorer">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+        Explorateur de logs</button>
+      <button class="nav-btn" data-view="quality">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>
+        Qualité des données</button>
+      <button class="nav-btn" data-view="streaming">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 8-6-16-3 8H2"/></svg>
+        Streaming Monitor</button>
+    </nav>
+    <div class="sidebar-foot" id="health-pill">connexion…</div>
+  </aside>
+
+  <!-- Main -->
+  <div class="main">
+    <!-- Global filter bar -->
+    <div class="filterbar">
+      <div class="fb-group"><label>Source</label><select id="f-table"></select></div>
+      <div class="fb-group grow"><label>Recherche</label>
+        <input type="text" id="f-q" placeholder="raw_log / content…">
+      </div>
+      <div class="fb-group"><label>Niveau</label><select id="f-level"></select></div>
+      <div class="fb-group"><label>Composant</label><select id="f-component"></select></div>
+      <div class="fb-group"><label>Nœud</label><select id="f-node"></select></div>
+      <div class="fb-group"><label>Étiquette</label><select id="f-label"></select></div>
+      <div class="fb-group"><label>Parsing</label>
+        <select id="f-parsed">
+          <option value="">Tous</option>
+          <option value="true">Parsés</option>
+          <option value="false">Non parsées</option>
+        </select>
+      </div>
+      <div class="fb-group"><label>Du</label><input type="date" id="f-from"></div>
+      <div class="fb-group"><label>Au</label><input type="date" id="f-to"></div>
+      <div class="fb-actions">
+        <button id="f-apply" class="btn primary">Appliquer</button>
+        <button id="f-reset" class="btn ghost">Réinitialiser</button>
+      </div>
+    </div>
+    <div class="chips" id="active-chips"></div>
+    <div class="cache-note" id="cache-note" hidden>données servies depuis le cache (≤ 60 s) — valeurs exactes, requête Impala non rejouée</div>
+
+    <!-- Views -->
+    <main>
+      <!-- OVERVIEW -->
+      <section class="view active" id="view-overview">
+        <div class="kpis" id="kpis">
+          <div class="kpi">
+            <div class="kpi-icon violet">≡</div>
+            <div class="kpi-body"><span class="kpi-value" id="kpi-total">–</span><span class="kpi-label">Total logs</span></div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-icon green">✓</div>
+            <div class="kpi-body"><span class="kpi-value ok" id="kpi-parsed">–</span><span class="kpi-label">Lignes parsées</span></div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-icon red">!</div>
+            <div class="kpi-body"><span class="kpi-value err" id="kpi-errors">–</span><span class="kpi-label">Lignes non parsées</span></div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-icon amber">%</div>
+            <div class="kpi-body"><span class="kpi-value" id="kpi-rate">–</span><span class="kpi-label">Taux de parsing</span></div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-icon blue">⌘</div>
+            <div class="kpi-body"><span class="kpi-value" id="kpi-nodes">–</span><span class="kpi-label">Nœuds distincts</span></div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-icon slate">▦</div>
+            <div class="kpi-body"><span class="kpi-value" id="kpi-components">–</span><span class="kpi-label">Composants distincts</span></div>
+          </div>
+        </div>
+        <div class="grid-21">
+          <div class="card">
+            <h2>Volume temporel
+              <span class="toggle" id="ov-interval">
+                <button data-i="day" class="active">Jour</button><button data-i="hour">Heure</button>
+              </span>
+            </h2>
+            <div class="chart-box"><canvas id="ov-chart-volume"></canvas></div>
+          </div>
+          <div class="card">
+            <h2>Répartition par niveau</h2>
+            <div class="chart-box sm"><canvas id="ov-chart-severity"></canvas></div>
+          </div>
+        </div>
+        <div class="grid-21">
+          <div class="card">
+            <h2>Étiquettes d'alerte</h2>
+            <div id="ov-labels" class="hbars"></div>
+          </div>
+          <div class="card">
+            <h2>Période couverte</h2>
+            <div id="ov-period-info" class="period-info"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ANALYTICS -->
+      <section class="view" id="view-analytics">
+        <div class="grid-2">
+          <div class="card">
+            <h2>Volume temporel
+              <span class="toggle" id="an-interval">
+                <button data-i="hour">Heure</button><button data-i="day" class="active">Jour</button>
+              </span>
+            </h2>
+            <div class="chart-box"><canvas id="an-chart-volume"></canvas></div>
+          </div>
+          <div class="card">
+            <h2>Répartition par niveau</h2>
+            <div class="chart-box"><canvas id="an-chart-severity"></canvas></div>
+          </div>
+          <div class="card">
+            <h2>Composants</h2>
+            <div id="an-components" class="hbars"></div>
+          </div>
+          <div class="card">
+            <h2>Nœuds <span class="muted">top 15 + autres</span></h2>
+            <div id="an-nodes" class="hbars"></div>
+          </div>
+          <div class="card">
+            <h2>Étiquettes d'alerte</h2>
+            <div id="an-labels" class="hbars"></div>
+          </div>
+          <div class="card">
+            <h2>Types d'événements</h2>
+            <div id="an-types" class="hbars"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- EXPLORER -->
+      <section class="view" id="view-explorer">
+        <div class="card">
+          <div class="table-head">
+            <h2>Enregistrements <span class="muted" id="ex-count"></span></h2>
+            <div class="sort-ctl">
+              <label>Trier :</label>
+              <select id="ex-sort">
+                <option value="time">Temps événement</option>
+                <option value="kafka_timestamp">Horodatage Kafka</option>
+                <option value="level">Niveau</option>
+                <option value="component">Composant</option>
+                <option value="node">Nœud</option>
+                <option value="label">Étiquette</option>
+              </select>
+              <button id="ex-dir" class="btn ghost" title="Inverser le tri" style="height:32px;padding:4px 10px;">▼</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table id="logs-table">
+              <thead><tr>
+                <th>Temps événement</th><th>Niveau</th><th>Composant</th>
+                <th>Nœud</th><th>Étiquette</th><th>Contenu</th><th>État</th>
+              </tr></thead>
+              <tbody></tbody>
+            </table>
+            <div class="state" id="ex-state"></div>
+          </div>
+          <div class="pager">
+            <button id="pg-prev" class="btn ghost" style="height:32px;">← Précédent</button>
+            <span id="pg-info"></span>
+            <select id="pg-size"><option>25</option><option selected>50</option><option>100</option><option>200</option></select>
+            <button id="pg-next" class="btn ghost" style="height:32px;">Suivant →</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- QUALITY -->
+      <section class="view" id="view-quality">
+        <div class="grid-2">
+          <div class="card">
+            <h2>Intégrité du parsing <span class="muted">— source complète</span></h2>
+            <div id="q-parse" class="quality-block"></div>
+            <div class="muted" style="margin-top:10px;font-size:12px;line-height:1.5">Les lignes non parsées sont des lignes de continuation du fichier source BGL : elles ne constituent pas des enregistrements BGL autonomes et sont conservées telles quelles dans raw_log.</div>
+          </div>
+          <div class="card">
+            <h2>Couverture temporelle <span class="muted">— source complète</span></h2>
+            <div id="q-period" class="quality-block"></div>
+          </div>
+          <div class="card wide2" id="q-filtered-card" hidden>
+            <h2>Qualité du résultat filtré <span class="muted" id="q-filtered-meta"></span></h2>
+            <div id="q-filtered"></div>
+          </div>
+          <div class="card wide2">
+            <h2>Valeurs manquantes par colonne <span class="muted">— source complète</span></h2>
+            <div class="table-wrap" style="max-height:none;"><table id="q-nulls"><thead><tr><th>Colonne</th><th>Valeurs NULL</th><th>% du total</th></tr></thead><tbody></tbody></table></div>
+          </div>
+          <div class="card">
+            <h2>Dates et heures invalides <span class="muted">— source complète</span></h2>
+            <div id="q-invalid" class="quality-block"></div>
+          </div>
+          <div class="card wide2">
+            <h2>Échantillon de lignes non parsées</h2>
+            <div class="table-wrap" style="max-height:none;"><table id="q-unparsed"><thead><tr><th>log_id</th><th>raw_log (tronqué)</th></tr></thead><tbody></tbody></table></div>
+          </div>
+          <div class="card wide2">
+            <h2>Schéma et provenance</h2>
+            <div id="q-schema" class="schema-block"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- STREAMING MONITOR -->
+      <section class="view" id="view-streaming">
+        <div class="stream-head">
+          <div class="stream-status" id="sm-status">
+            <span class="badge dim" id="sm-state-badge">…</span>
+            <span class="stream-app" id="sm-app-id"></span>
+          </div>
+          <div class="stream-meta">
+            <span id="sm-last-refresh">actualisation : –</span>
+            <span class="muted">auto 8 s — données réelles Kafka/Spark/HDFS/Impala</span>
+          </div>
+        </div>
+        <div class="empty-note" id="sm-idle-note" hidden></div>
+
+        <div class="kpis" id="sm-kpis">
+          <div class="kpi">
+            <div class="kpi-icon blue">≣</div>
+            <div class="kpi-body"><span class="kpi-value" id="sm-kpi-produced">–</span><span class="kpi-label">Messages produits (Kafka)</span></div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-icon green">✓</div>
+            <div class="kpi-body"><span class="kpi-value" id="sm-kpi-persisted">–</span><span class="kpi-label">Lignes persistées (Impala)</span></div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-icon amber">⇄</div>
+            <div class="kpi-body"><span class="kpi-value" id="sm-kpi-lag">–</span><span class="kpi-label">Lag estimé</span></div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-icon violet">▤</div>
+            <div class="kpi-body"><span class="kpi-value" id="sm-kpi-batches">–</span><span class="kpi-label">Micro-batches commités</span></div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-icon slate">◷</div>
+            <div class="kpi-body"><span class="kpi-value" id="sm-kpi-lastbatch">–</span><span class="kpi-label">Dernier micro-batch</span></div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-icon red">▦</div>
+            <div class="kpi-body"><span class="kpi-value" id="sm-kpi-files">–</span><span class="kpi-label">Fichiers Parquet</span></div>
+          </div>
+        </div>
+
+        <div class="grid-21">
+          <div class="card">
+            <h2>Activité observée
+              <span class="toggle" id="sm-metric">
+                <button data-m="batches" class="active">Micro-batches</button>
+                <button data-m="bytes">Octets écrits</button>
+                <button data-m="offset">Offset Kafka total</button>
+              </span>
+            </h2>
+            <div class="chart-box"><canvas id="sm-chart"></canvas></div>
+            <div class="empty-note" id="sm-chart-note" style="padding:6px 4px;">compteurs cumulés depuis l'ouverture de cette vue — pas un débit instantané</div>
+          </div>
+          <div class="card">
+            <h2>Offsets Kafka <span class="muted">topic bgl-logs-full-v2</span></h2>
+            <div class="table-wrap" style="max-height:none;"><table id="sm-offsets"><thead><tr><th>Partition</th><th>End offset</th></tr></thead><tbody></tbody></table></div>
+            <div class="empty-note" id="sm-offsets-note"></div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h2>Application Spark</h2>
+            <div id="sm-spark" class="quality-block"></div>
+          </div>
+          <div class="card">
+            <h2>Checkpoint &amp; stockage HDFS</h2>
+            <div id="sm-hdfs" class="quality-block"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="table-head">
+            <h2>Derniers logs ingérés <span class="muted">— par kafka_timestamp ( ingestion, pas temps événement )</span></h2>
+            <span class="muted" id="sm-logs-age"></span>
+          </div>
+          <div class="table-wrap" style="max-height:340px;"><table id="sm-logs">
+            <thead><tr><th>Horodatage Kafka</th><th>Niveau</th><th>Composant</th><th>Étiquette</th><th>Contenu</th></tr></thead>
+            <tbody></tbody>
+          </table></div>
+          <div class="state" id="sm-logs-state"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- Log detail modal -->
+<div class="modal-backdrop" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <h3>Détail de l'événement</h3>
+      <button class="modal-close" id="modal-close" aria-label="Fermer">✕</button>
+    </div>
+    <div class="modal-body" id="modal-body"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+
+services:
+  spark-master:
+    image: apache/spark:3.5.5
+    container_name: bigdata-spark-master
+    hostname: spark-master
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.master.Master
+      - --host
+      - spark-master
+    ports:
+      - "7077:7077"
+      - "18080:8080"
+    networks:
+      - bigdata-network
+    restart: unless-stopped
+
+  spark-worker:
+    image: apache/spark:3.5.5
+    container_name: bigdata-spark-worker
+    hostname: spark-worker
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.worker.Worker
+      - spark://spark-master:7077
+      - --cores
+      - "2"
+      - --memory
+      - "2G"
+    depends_on:
+      - spark-master
+    ports:
+      - "18081:8081"
+    networks:
+      - bigdata-network
+    restart: unless-stopped
+
+networks:
+  bigdata-network:
+    external: true
+    name: bigdata-loganalysis-network

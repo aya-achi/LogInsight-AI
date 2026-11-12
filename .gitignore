@@ -1,0 +1,43 @@
+# ---- Secrets / environment ----
+.env
+.env.*
+!.env.example
+*.env
+
+# ---- Build artifacts ----
+target/
+project/target/
+project/project/
+.bsp/
+*.class
+*.jar
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# ---- Runtime logs & state ----
+docker/airflow/logs/
+docker/airflow/dags-folder/
+*.log
+
+# ---- Dataset (public academic data — download separately) ----
+data/raw/BGL.log
+data/raw/*.log
+!data/raw/.gitkeep
+
+# ---- OS / editor ----
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# Livrables — fichiers de travail internes
+livrables/rapport/verification.txt
+
+# Livrables — rapport LaTeX retiré du dépôt (rapport final Word/PDF)
+livrables/

@@ -1,0 +1,4 @@
+# Provider versions are resolved by the official Airflow 3.3.2 / Python 3.12 constraints.
+--constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.3.2/constraints-3.12.txt
+apache-airflow-providers-apache-spark==6.3.2
+impyla==0.24.0

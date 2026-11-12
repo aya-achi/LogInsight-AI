@@ -1,0 +1,89 @@
+services:
+  hdfs-permissions:
+    image: apache/hadoop:3.4.3
+    container_name: bigdata-hdfs-permissions
+    user: "0:0"
+    command:
+      - /bin/bash
+      - -c
+      - |
+        chown -R 1000:100 /data/dfs/name /data/dfs/data
+        chmod 700 /data/dfs/name /data/dfs/data
+    volumes:
+      - hdfs-namenode-data:/data/dfs/name
+      - hdfs-datanode-data:/data/dfs/data
+    networks:
+      - bigdata-network
+
+  namenode:
+    image: apache/hadoop:3.4.3
+    container_name: bigdata-hdfs-namenode
+    hostname: namenode
+    command:
+      - /bin/bash
+      - -c
+      - |
+        if [ -f /data/dfs/name/current/VERSION ]; then
+          echo "Existing NameNode metadata found; starting without formatting."
+        elif [ -z "$$(find /data/dfs/name -mindepth 1 -print -quit)" ]; then
+          echo "Empty NameNode directory; formatting without force."
+          /opt/hadoop/bin/hdfs namenode -format -nonInteractive
+        else
+          echo "Refusing to format: /data/dfs/name is non-empty and has no VERSION." >&2
+          exit 1
+        fi
+        exec /opt/hadoop/bin/hdfs namenode
+    depends_on:
+      hdfs-permissions:
+        condition: service_completed_successfully
+    ports:
+      - "8020:8020"
+      - "9870:9870"
+    volumes:
+      - hdfs-namenode-data:/data/dfs/name
+      - ./conf/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./conf/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+    networks:
+      - bigdata-network
+    restart: unless-stopped
+
+  datanode:
+    image: apache/hadoop:3.4.3
+    container_name: bigdata-hdfs-datanode
+    hostname: datanode
+    command:
+      - /bin/bash
+      - -c
+      - |
+        echo "Waiting for NameNode RPC at namenode:8020..."
+        until nc -z namenode 8020; do
+          sleep 2
+        done
+        echo "NameNode RPC is available; starting DataNode."
+        exec /opt/hadoop/bin/hdfs datanode
+    depends_on:
+      namenode:
+        condition: service_started
+      hdfs-permissions:
+        condition: service_completed_successfully
+    ports:
+      - "9864:9864"
+      - "9866:9866"
+    volumes:
+      - hdfs-datanode-data:/data/dfs/data
+      - ./conf/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./conf/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+    networks:
+      - bigdata-network
+    restart: unless-stopped
+
+volumes:
+  hdfs-namenode-data:
+    name: bigdata-hdfs-namenode-data
+  hdfs-datanode-data:
+    name: bigdata-hdfs-datanode-data
+
+networks:
+  bigdata-network:
+    external: true
+    name: bigdata-loganalysis-network

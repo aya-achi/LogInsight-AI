@@ -1,0 +1,1134 @@
+/* LogInsight AI dashboard — vanilla JS, no external dependencies. */
+
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => (n == null ? "–" : Number(n).toLocaleString("fr-FR"));
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const arr = (v) => (Array.isArray(v) ? v : []);
+const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
+
+/* Percentage formatting: never collapse a non-zero count to "0.00 %",
+   and never let rounding display "100 %" for a value strictly below 100. */
+function pctStr(part, total) {
+  if (!total) return "–";
+  const p = (part / total) * 100;
+  if (part > 0 && p < 0.01) return "< 0,01 %";
+  if (part < total && p > 99.9) {
+    return p.toLocaleString("fr-FR", { maximumFractionDigits: 4 }) + " %";
+  }
+  return p.toLocaleString("fr-FR", { maximumFractionDigits: 2 }) + " %";
+}
+function rateStr(rate) {
+  if (rate == null) return "–";
+  // keep up to 3 decimals so 99.998 % is not displayed as 100 %
+  return Number(rate).toLocaleString("fr-FR", { maximumFractionDigits: 3 }) + " %";
+}
+
+const PALETTE = ["#7651E8", "#79A9F5", "#2FA97C", "#F2A93B", "#E0604F", "#9B8AFB", "#56C6D8", "#E58BB1"];
+const SEV_COLOR = { INFO: "#2FA97C", WARNING: "#F2A93B", ERROR: "#E58BB1", FATAL: "#E0604F" };
+
+/* ---------------- global state ---------------- */
+
+const state = {
+  filters: { table: "bgl.logs_full", q: "", level: "", component: "", node: "",
+             label: "", parsed: "", from: "", to: "" },
+  view: "overview",
+  page: 1, size: 50, sort: "time", dir: "desc",
+  ovInterval: "day", anInterval: "day",
+};
+
+function filterQS(extra = {}) {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(state.filters)) if (v) p.set(k, v);
+  for (const [k, v] of Object.entries(extra)) if (v !== undefined && v !== "") p.set(k, v);
+  return p.toString();
+}
+
+async function api(path, params = {}) {
+  const qs = typeof params === "string" ? params : filterQS(params);
+  const sep = path.includes("?") ? "&" : "?";
+  const url = qs ? path + sep + qs : path;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 120000);
+  try {
+    const r = await fetch(url, { signal: ctrl.signal });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const ck = r.headers.get("X-Cache");
+    const note = $("cache-note");
+    if (note) note.hidden = ck !== "hit";
+    return await r.json();
+  } finally { clearTimeout(timer); }
+}
+
+function toast(msg, ok = false) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.className = "toast" + (ok ? " ok" : "");
+  t.hidden = false;
+  setTimeout(() => { t.hidden = true; }, 4500);
+}
+
+function stateMsg(el, loading, error, empty, emptyText = "Aucun résultat pour ces filtres.") {
+  if (!el) return;
+  if (loading) {
+    el.className = "state show";
+    el.innerHTML = `<div class="spinner"></div>Chargement…`;
+  } else {
+    el.className = "state" + (error || empty ? " show" : "") + (error ? " error" : "");
+    el.innerHTML = error ? `Erreur : ${esc(error)}` : empty ? esc(emptyText) : "";
+  }
+}
+
+/* ---------- loading / error / empty overlays ---------- */
+
+function boxOf(canvasId) {
+  const c = $(canvasId);
+  return c ? (c.closest(".chart-box") || c.parentElement) : null;
+}
+
+/* Show a loading/error/empty overlay inside a .chart-box. mode:
+   "loading" | "error" | "empty" | null (remove). */
+function chartState(canvasId, mode, errorMsg, retryFn) {
+  const box = boxOf(canvasId);
+  if (!box) return;
+  let ov = box.querySelector(".chart-state");
+  if (!mode) { if (ov) ov.remove(); return; }
+  if (!ov) {
+    ov = document.createElement("div");
+    box.appendChild(ov);
+  }
+  ov.className = "chart-state" + (mode === "error" ? " error" : "");
+  if (mode === "loading") {
+    ov.innerHTML = `<div class="spinner"></div>Chargement…`;
+  } else if (mode === "error") {
+    ov.innerHTML = `Erreur : ${esc(errorMsg || "requête impossible")}` +
+      (retryFn ? `<br><button class="retry">Réessayer</button>` : "");
+    const btn = ov.querySelector(".retry");
+    if (btn && retryFn) btn.onclick = retryFn;
+  } else {
+    ov.innerHTML = esc(errorMsg || "Aucune donnée pour ces filtres.");
+  }
+}
+
+/* Skeleton placeholders for the six KPI values. */
+function kpiLoading() {
+  ["kpi-total", "kpi-parsed", "kpi-errors", "kpi-rate", "kpi-nodes", "kpi-components"]
+    .forEach((id) => { const el = $(id); if (el) { el.innerHTML = `<span class="skel"></span>`; el.classList.add("kpi-skel"); } });
+}
+function kpiDone() {
+  document.querySelectorAll(".kpi-value.kpi-skel").forEach((el) => el.classList.remove("kpi-skel"));
+}
+
+/* Skeleton bars inside an .hbars container. */
+function hbarsLoading(elId, rows = 5) {
+  const el = $(elId);
+  if (!el) return;
+  el.innerHTML = `<div class="hbars-skel">` +
+    Array.from({ length: rows }, (_, i) =>
+      `<div class="skel-bar" style="width:${88 - i * 9}%"></div>`).join("") + `</div>`;
+}
+
+/* Generic block loading inside a plain container div. */
+function blockLoading(elId) {
+  const el = $(elId);
+  if (el) el.innerHTML = `<div class="state show"><div class="spinner"></div>Chargement…</div>`;
+}
+
+/* Explorer: skeleton rows while fetching. */
+function exSkeleton() {
+  const tb = document.querySelector("#logs-table tbody");
+  if (tb) tb.innerHTML = Array.from({ length: 8 }, () =>
+    `<tr><td><span class="skel"></span></td><td><span class="skel"></span></td><td><span class="skel"></span></td><td><span class="skel"></span></td><td><span class="skel"></span></td><td><span class="skel"></span></td><td><span class="skel"></span></td></tr>`).join("");
+}
+
+/* ---------------- health / meta ---------------- */
+
+async function loadHealth() {
+  try {
+    const h = obj(await api("/api/health", { table: state.filters.table }));
+    const pill = $("health-pill");
+    pill.textContent = `● Impala connecté — ${fmt(h.rows)} lignes`;
+    pill.className = "sidebar-foot ok";
+  } catch (e) {
+    const pill = $("health-pill");
+    pill.textContent = `● Impala injoignable (${e.message})`;
+    pill.className = "sidebar-foot err";
+  }
+}
+
+async function loadMeta() {
+  try {
+    const m = obj(await api("/api/meta"));
+    const tables = obj(m.tables);
+    const sel = $("f-table");
+    sel.innerHTML = Object.entries(tables).map(([k]) =>
+      `<option value="${esc(k)}" ${k === state.filters.table ? "selected" : ""}>${esc(k)}</option>`).join("");
+    state.filters.table = sel.value;
+  } catch (e) { toast("Métadonnées indisponibles : " + e.message); }
+}
+
+async function loadOptions() {
+  try {
+    const d = obj(await api("/api/filter-options"));
+    const fill = (id, key, firstLabel) => {
+      const sel = $(id);
+      if (!sel || !Array.isArray(d[key])) return;
+      const cur = sel.value;
+      sel.innerHTML = `<option value="">${firstLabel}</option>` +
+        d[key].map((v) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(v)}</option>`).join("");
+      sel.value = cur;
+    };
+    fill("f-level", "level", "Tous niveaux");
+    fill("f-component", "component", "Tous composants");
+    fill("f-node", "node", "Tous nœuds");
+    const lsel = $("f-label");
+    if (lsel && Array.isArray(d.label)) {
+      lsel.innerHTML = `<option value="">Toutes étiquettes</option><option value="unlabeled">Non étiquetées (-)</option>` +
+        d.label.filter((v) => v !== "-").map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join("");
+      if (state.filters.label) lsel.value = state.filters.label;
+    }
+  } catch (e) {
+    // never leave silently-empty selects: offer an explicit retry option
+    toast("Options de filtres indisponibles : " + e.message);
+    ["f-level", "f-component", "f-node", "f-label"].forEach((id) => {
+      const sel = $(id);
+      if (sel) sel.innerHTML =
+        `<option value="__retry">⚠ chargement impossible — sélectionner pour réessayer</option>`;
+    });
+  }
+}
+
+/* ---------------- charts (stable .chart-box containers) ---------------- */
+
+/* Measure the fixed-size .chart-box wrapper; canvas is absolute inset:0.
+   Never writes layout-affecting styles → no resize loops, stable height. */
+function chartCtx(canvas) {
+  const box = canvas.closest(".chart-box") || canvas.parentElement;
+  const w = box.clientWidth, h = box.clientHeight;
+  if (w <= 0 || h <= 0) return null; // view hidden — caller must retry on show
+  const dpr = window.devicePixelRatio || 1;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx, w, h };
+}
+
+/* Word-wrap a category label into at most 2 lines of ~maxChars. */
+function wrapLabel(text, maxChars) {
+  text = String(text ?? "");
+  if (text.length <= maxChars) return [text];
+  const words = text.split(" ");
+  const lines = [];
+  let cur = "";
+  for (const w of words) {
+    const cand = (cur + " " + w).trim();
+    if (cand.length <= maxChars) cur = cand;
+    else { if (cur) lines.push(cur); cur = w; }
+  }
+  if (cur) lines.push(cur);
+  if (lines.length > 2) {
+    lines.length = 2;
+    if (lines[1].length > maxChars - 1) lines[1] = lines[1].slice(0, maxChars - 1) + "…";
+  }
+  return lines;
+}
+
+/* Bucket labels for the volume charts: « 2005-07-01 » → « 01/07 »,
+   « 2005-07-01 13:00 » → « 01/07 13h ». Tooltip keeps the raw value. */
+function fmtBucket(x) {
+  const s = String(x ?? "");
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{2}):00)?$/);
+  if (!m) return s;
+  return `${m[3]}/${m[2]}` + (m[4] ? ` ${m[4]}h` : "");
+}
+
+function niceMax(v) {
+  if (!isFinite(v) || v <= 0) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  const n = v / p;
+  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p;
+}
+
+function getTip(canvas) {
+  let tip = canvas._tip;
+  if (!tip) {
+    tip = document.createElement("div");
+    tip.className = "chart-tip";
+    canvas.parentElement.appendChild(tip);
+    canvas._tip = tip;
+  }
+  return tip;
+}
+
+function drawGrid(ctx, w, h, padL, padR, padT, padB, max) {
+  const ih = h - padT - padB;
+  ctx.font = "10.5px Inter, Segoe UI, sans-serif";
+  ctx.lineWidth = 1;
+  ctx.fillStyle = "#67718F";
+  for (let g = 0; g <= 4; g++) {
+    const gy = padT + (ih * g) / 4;
+    ctx.strokeStyle = "#EDF0F8";
+    ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(w - padR, gy); ctx.stroke();
+    ctx.fillText(Math.round(max * (1 - g / 4)).toLocaleString("fr-FR"), 6, gy + 3.5);
+  }
+}
+
+/* Line/area chart. labelFn (optional) shortens axis labels; the tooltip
+   always shows the full bucket value. */
+function drawLine(canvas, points, labelFn) {
+  const m = chartCtx(canvas);
+  if (!m) return false;
+  const { ctx, w, h } = m;
+  const tip = getTip(canvas);
+  ctx.clearRect(0, 0, w, h);
+  if (!points.length) { tip.style.display = "none"; return true; }
+  const padL = 52, padR = 14, padT = 14, padB = 34;
+  const iw = w - padL - padR, ih = h - padT - padB;
+  const max = niceMax(Math.max(...points.map((p) => p.count || 0), 1));
+  const n = points.length;
+  const x = (i) => padL + (n <= 1 ? iw / 2 : (i / (n - 1)) * iw);
+  const y = (v) => padT + ih - (v / max) * ih;
+  const path = () => {
+    ctx.beginPath();
+    ctx.moveTo(x(0), y(points[0].count));
+    for (let i = 1; i < n; i++) {
+      const xc = (x(i - 1) + x(i)) / 2;
+      ctx.bezierCurveTo(xc, y(points[i - 1].count), xc, y(points[i].count), x(i), y(points[i].count));
+    }
+  };
+  drawGrid(ctx, w, h, padL, padR, padT, padB, max);
+  const step = Math.max(1, Math.ceil(n / 9));
+  ctx.fillStyle = "#67718F";
+  for (let i = 0; i < n; i += step) {
+    const lbl = String(labelFn ? labelFn(points[i].bucket) : (points[i].bucket ?? ""));
+    ctx.save();
+    ctx.translate(x(i), h - 12); ctx.rotate(-0.6);
+    ctx.fillText(lbl.length > 14 ? lbl.slice(5) : lbl, 0, 0);
+    ctx.restore();
+  }
+  const grad = ctx.createLinearGradient(0, padT, 0, h - padB);
+  grad.addColorStop(0, "rgba(118,81,232,.20)");
+  grad.addColorStop(1, "rgba(118,81,232,0)");
+  path();
+  ctx.lineTo(x(n - 1), padT + ih); ctx.lineTo(x(0), padT + ih); ctx.closePath();
+  ctx.fillStyle = grad; ctx.fill();
+  path();
+  ctx.strokeStyle = "#7651E8"; ctx.lineWidth = 2.2; ctx.lineJoin = "round"; ctx.stroke();
+
+  const render = (idx) => {
+    ctx.clearRect(0, 0, w, h);
+    drawGrid(ctx, w, h, padL, padR, padT, padB, max);
+    const step2 = Math.max(1, Math.ceil(n / 9));
+    ctx.fillStyle = "#67718F";
+    for (let i = 0; i < n; i += step2) {
+      const lbl = String(labelFn ? labelFn(points[i].bucket) : (points[i].bucket ?? ""));
+      ctx.save(); ctx.translate(x(i), h - 12); ctx.rotate(-0.6);
+      ctx.fillText(lbl.length > 14 ? lbl.slice(5) : lbl, 0, 0); ctx.restore();
+    }
+    const g2 = ctx.createLinearGradient(0, padT, 0, h - padB);
+    g2.addColorStop(0, "rgba(118,81,232,.20)"); g2.addColorStop(1, "rgba(118,81,232,0)");
+    path();
+    ctx.lineTo(x(n - 1), padT + ih); ctx.lineTo(x(0), padT + ih); ctx.closePath();
+    ctx.fillStyle = g2; ctx.fill();
+    path(); ctx.strokeStyle = "#7651E8"; ctx.lineWidth = 2.2; ctx.stroke();
+    if (idx != null) {
+      ctx.beginPath(); ctx.arc(x(idx), y(points[idx].count), 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#fff"; ctx.fill();
+      ctx.strokeStyle = "#7651E8"; ctx.lineWidth = 2.5; ctx.stroke();
+    }
+  };
+  canvas.onmousemove = (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    let best = 0, bd = Infinity;
+    for (let i = 0; i < n; i++) { const d = Math.abs(x(i) - mx); if (d < bd) { bd = d; best = i; } }
+    render(best);
+    tip.style.display = "block";
+    tip.style.left = Math.min(Math.max(x(best) - 40, 4), w - 170) + "px";
+    tip.style.top = "8px";
+    tip.innerHTML = `<b>${esc(points[best].bucket)}</b><br>${fmt(points[best].count)} logs`;
+  };
+  canvas.onmouseleave = () => { tip.style.display = "none"; render(null); };
+  return true;
+}
+
+/* Vertical bars (severity) — click → filter */
+function drawBars(canvas, data, onPick) {
+  const m = chartCtx(canvas);
+  if (!m) return false;
+  const { ctx, w, h } = m;
+  const tip = getTip(canvas);
+  ctx.clearRect(0, 0, w, h);
+  if (!data.length) { tip.style.display = "none"; return true; }
+  const padL = 52, padR = 14, padT = 16, padB = 42;
+  const iw = w - padL - padR, ih = h - padT - padB;
+  const max = niceMax(Math.max(...data.map((d) => d.count || 0), 1));
+  const n = data.length;
+  const slot = iw / n;
+  const bw = Math.min(60, slot * 0.6);
+  const total = data.reduce((a, r) => a + (r.count || 0), 0) || 1;
+  drawGrid(ctx, w, h, padL, padR, padT, padB, max);
+  ctx.textAlign = "center";
+  data.forEach((d, i) => {
+    const bh = ((d.count || 0) / max) * ih;
+    const bx = padL + i * slot + (slot - bw) / 2;
+    const by = padT + ih - bh;
+    const color = SEV_COLOR[d.name] || PALETTE[i % PALETTE.length];
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(bx, by, bw, Math.max(bh, 2), [6, 6, 0, 0]);
+    else ctx.rect(bx, by, bw, Math.max(bh, 2));
+    ctx.fill();
+    ctx.fillStyle = "#67718F";
+    ctx.font = "10.5px Inter, sans-serif";
+    const lines = wrapLabel(d.name, 13);
+    lines.slice(0, 2).forEach((ln, li) => {
+      ctx.fillText(ln, bx + bw / 2, h - 27 + li * 12);
+    });
+  });
+  ctx.textAlign = "left";
+  canvas._bars = data.map((d, i) => ({
+    name: d.name, count: d.count || 0,
+    pct: ((d.count || 0) / total * 100).toFixed(1),
+    x: padL + i * slot, w: slot, slot,
+  }));
+  canvas.onmousemove = (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const idx = Math.floor((mx - padL) / slot);
+    const b = canvas._bars[idx];
+    if (b && mx >= b.x && mx <= b.x + b.slot) {
+      tip.style.display = "block";
+      tip.style.left = Math.min(b.x + 8, w - 170) + "px";
+      tip.style.top = "8px";
+      tip.innerHTML = `<b>${esc(b.name)}</b><br>${fmt(b.count)} logs (${b.pct} %)`;
+      canvas.style.cursor = onPick ? "pointer" : "default";
+    } else { tip.style.display = "none"; canvas.style.cursor = "default"; }
+  };
+  canvas.onclick = (e) => {
+    if (!onPick) return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const idx = Math.floor((mx - padL) / slot);
+    const b = canvas._bars[idx];
+    if (b && mx >= b.x && mx <= b.x + b.slot) onPick(b.name);
+  };
+  canvas.onmouseleave = () => { tip.style.display = "none"; canvas.style.cursor = "default"; };
+  return true;
+}
+
+function renderHBars(elId, rows, onPick) {
+  const el = $(elId);
+  if (!el) return;
+  rows = arr(rows);
+  if (!rows.length) {
+    el.innerHTML = `<div class="empty-note">Aucune donnée pour ces filtres.</div>`;
+    return;
+  }
+  const max = Math.max(...rows.map((r) => r.count || 0), 1);
+  el.innerHTML = rows.map((r, i) => `
+    <div class="hbar" data-name="${esc(r.name)}" ${onPick ? 'data-pick="1"' : ""} title="${fmt(r.count)} logs — cliquer pour filtrer">
+      <div class="name" title="${esc(r.name)}">${esc(r.name)}</div>
+      <div class="track"><div class="fill" style="width:${((r.count || 0) / max) * 100}%;background:${PALETTE[i % PALETTE.length]}"></div></div>
+      <div class="cnt">${fmt(r.count)}</div>
+    </div>`).join("");
+  if (onPick) {
+    el.querySelectorAll(".hbar[data-pick]").forEach((row) =>
+      row.addEventListener("click", () => onPick(row.dataset.name)));
+  }
+}
+
+/* ---------------- chart render with retry-when-visible ---------------- */
+
+function drawWhenReady(canvasId, drawFn, data, emptyMsg) {
+  const canvas = $(canvasId);
+  if (!canvas) return;
+  chartState(canvasId, "loading");
+  const attempt = (n) => {
+    const ok = drawFn(canvas, data);
+    if (!ok && n > 0) { requestAnimationFrame(() => attempt(n - 1)); return; }
+    if (ok) chartState(canvasId, arr(data).length ? null : "empty",
+                     emptyMsg || "Aucune donnée pour ces filtres.");
+  };
+  requestAnimationFrame(() => attempt(6));
+}
+
+/* ---------------- filter → explorer navigation ---------------- */
+
+function filterAndGoExplorer(assign) {
+  assign(state.filters);
+  syncFilterInputs();
+  renderChips();
+  state.page = 1;
+  switchView("explorer");
+}
+
+function syncFilterInputs() {
+  $("f-level").value = state.filters.level;
+  $("f-component").value = state.filters.component;
+  $("f-node").value = state.filters.node;
+  $("f-label").value = state.filters.label;
+  $("f-parsed").value = state.filters.parsed;
+  $("f-q").value = state.filters.q;
+  // API uses YYYY.MM.DD; inputs need YYYY-MM-DD
+  $("f-from").value = (state.filters.from || "").replaceAll(".", "-");
+  $("f-to").value = (state.filters.to || "").replaceAll(".", "-");
+}
+
+/* ---------------- view loaders ---------------- */
+
+async function loadOverview() {
+  kpiLoading();
+  chartState("ov-chart-volume", "loading");
+  chartState("ov-chart-severity", "loading");
+  hbarsLoading("ov-labels");
+  blockLoading("ov-period-info");
+  try {
+    const o = obj(await api("/api/overview"));
+    $("kpi-total").textContent = fmt(o.total);
+    $("kpi-parsed").textContent = fmt(o.parsed);
+    $("kpi-errors").textContent = fmt(o.parse_errors);
+    $("kpi-rate").textContent = rateStr(o.parse_rate);
+    $("kpi-nodes").textContent = fmt(o.nodes);
+    $("kpi-components").textContent = fmt(o.components);
+    kpiDone();
+    const nf = Object.keys(obj(o.filters)).length;
+    $("ov-period-info").innerHTML = `
+      <div class="qrow"><span class="k">Période événementielle</span><span class="v">${esc(o.first_event || "–")} → ${esc(o.last_event || "–")}</span></div>
+      <div class="qrow"><span class="k">Étiquettes d'alerte distinctes</span><span class="v">${fmt(o.alert_labels)}</span></div>
+      <div class="qrow"><span class="k">Source</span><span class="v">${esc(state.filters.table)}</span></div>
+      <div class="qrow"><span class="k">Filtres actifs</span><span class="v">${nf}</span></div>`;
+  } catch (e) {
+    kpiDone();
+    $("ov-period-info").innerHTML = `<div class="state show error">Erreur : ${esc(e.message)}</div>`;
+    toast("Vue d'ensemble : " + e.message);
+  }
+  // charts fetch independently so one failure doesn't blank the others
+  api("/api/volume", { interval: state.ovInterval }).then((vol) => {
+    const volPts = arr(vol).map((d) => ({ bucket: d.bucket, count: d.count || 0 }));
+    drawWhenReady("ov-chart-volume", (c, d) => drawLine(c, d, fmtBucket), volPts);
+  }).catch((e) => chartState("ov-chart-volume", "error", e.message, loadOverview));
+  api("/api/severity").then((sev) => {
+    const sevData = arr(sev).map((d) => ({ name: d.level, count: d.count || 0 }));
+    drawWhenReady("ov-chart-severity", (c, d) =>
+      drawBars(c, d, (name) => filterAndGoExplorer((f) => {
+        if (name === "<non parsé>") { f.parsed = "false"; } else { f.level = name; f.parsed = ""; }
+      })), sevData);
+  }).catch((e) => chartState("ov-chart-severity", "error", e.message, loadOverview));
+  api("/api/labels").then((lab) => {
+    renderHBars("ov-labels", arr(lab).map((d) => ({ name: d.name, count: d.count })),
+      (name) => { if (name !== "Autres") filterAndGoExplorer((f) => {
+        if (name === "<non étiqueté>") { f.label = "unlabeled"; }
+        else if (name !== "<non parsé>") { f.label = name; }
+        else { f.parsed = "false"; }
+      }); });
+  }).catch((e) => {
+    const el = $("ov-labels");
+    if (el) el.innerHTML = `<div class="state show error">Erreur : ${esc(e.message)}</div>`;
+  });
+}
+
+function anChartErr(canvasId, e) {
+  chartState(canvasId, "error", e.message, loadAnalytics);
+}
+function anBarsErr(elId, e) {
+  const el = $(elId);
+  if (el) el.innerHTML = `<div class="state show error">Erreur : ${esc(e.message)}</div>`;
+}
+
+async function loadAnalytics() {
+  ["an-chart-volume", "an-chart-severity"].forEach((id) => chartState(id, "loading"));
+  ["an-components", "an-nodes", "an-labels", "an-types"].forEach((id) => hbarsLoading(id));
+
+  const volP = api("/api/volume", { interval: state.anInterval }).then((vol) => {
+    const volPts = arr(vol).map((d) => ({ bucket: d.bucket, count: d.count || 0 }));
+    drawWhenReady("an-chart-volume", (c, d) => drawLine(c, d, fmtBucket), volPts);
+  }).catch((e) => anChartErr("an-chart-volume", e));
+
+  const sevP = api("/api/severity").then((sev) => {
+    const sevData = arr(sev).map((d) => ({ name: d.level, count: d.count || 0 }));
+    drawWhenReady("an-chart-severity", (c, d) =>
+      drawBars(c, d, (name) => filterAndGoExplorer((f) => {
+        if (name === "<non parsé>") { f.parsed = "false"; } else { f.level = name; f.parsed = ""; }
+      })), sevData);
+  }).catch((e) => anChartErr("an-chart-severity", e));
+
+  const compP = api("/api/components").then((comp) => {
+    renderHBars("an-components", arr(comp).map((d) => ({ name: d.name, count: d.count || 0 })),
+      (name) => { if (name !== "<null>") filterAndGoExplorer((f) => { f.component = name; }); });
+  }).catch((e) => anBarsErr("an-components", e));
+
+  const nodesP = api("/api/nodes").then((nodes) => {
+    renderHBars("an-nodes", arr(nodes),
+      (name) => { if (name !== "<null>" && name !== "Autres") filterAndGoExplorer((f) => { f.node = name; }); });
+  }).catch((e) => anBarsErr("an-nodes", e));
+
+  const labelsP = api("/api/labels").then((labels) => {
+    renderHBars("an-labels", arr(labels),
+      (name) => { if (name === "Autres") return;
+        filterAndGoExplorer((f) => {
+          if (name === "<non étiqueté>") f.label = "unlabeled";
+          else if (name !== "<non parsé>") f.label = name;
+          else f.parsed = "false";
+        }); });
+  }).catch((e) => anBarsErr("an-labels", e));
+
+  const typesP = api("/api/types").then((types) => {
+    renderHBars("an-types", arr(types).map((d) => ({ name: d.name, count: d.count || 0 })),
+      (name) => { if (name !== "<null>") filterAndGoExplorer((f) => { f.q = name; }); });
+  }).catch((e) => anBarsErr("an-types", e));
+
+  await Promise.allSettled([volP, sevP, compP, nodesP, labelsP, typesP]);
+}
+
+async function loadExplorer() {
+  const st = $("ex-state");
+  const tb = document.querySelector("#logs-table tbody");
+  stateMsg(st, true);
+  exSkeleton();
+  try {
+    const p = filterQS({ page: state.page, size: state.size, sort: state.sort, dir: state.dir });
+    const data = obj(await api("/api/logs", p));
+    const records = arr(data.records);
+    const total = data.total ?? 0;
+    const pages = data.pages ?? 1;
+    if (!records.length) {
+      tb.innerHTML = "";
+      stateMsg(st, false, null, true);
+    } else {
+      stateMsg(st, false);
+      tb.innerHTML = records.map((r, i) => {
+        const r2 = obj(r);
+        const labelBadge = r2.label && r2.label !== "-"
+          ? `<span class="badge lbl">${esc(r2.label)}</span>`
+          : `<span class="badge dim">-</span>`;
+        const parsedBadge = r2.is_parsed
+          ? `<span class="badge info">parsé</span>`
+          : `<span class="badge err">non parsé</span>`;
+        return `<tr data-i="${i}">
+          <td title="${esc(r2.time)}">${esc(String(r2.time || "").replace(".", " ").slice(0, 19)) || "–"}</td>
+          <td>${lvlBadge(r2.level)}</td>
+          <td>${esc(r2.component) || "–"}</td>
+          <td title="${esc(r2.node)}">${esc(String(r2.node || "").slice(-16)) || "–"}</td>
+          <td>${labelBadge}</td>
+          <td class="content-cell">${esc(String(r2.content || r2.raw_log || "").slice(0, 140))}</td>
+          <td>${parsedBadge}</td>
+        </tr>`;
+      }).join("");
+      tb.querySelectorAll("tr").forEach((tr, i) => {
+        tr.onclick = () => openModal(records[i]);
+      });
+    }
+    $("ex-count").textContent = `— ${fmt(total)} résultats`;
+    $("pg-info").textContent = `Page ${data.page ?? state.page} / ${pages}`;
+    $("pg-prev").disabled = (data.page ?? state.page) <= 1;
+    $("pg-next").disabled = (data.page ?? state.page) >= pages;
+  } catch (e) {
+    stateMsg(st, false, e.message);
+  }
+}
+
+function lvlBadge(level) {
+  if (!level) return "–";
+  const cls = level === "INFO" ? "info" : level === "WARNING" ? "warn" : "err";
+  return `<span class="badge ${cls}">${esc(level)}</span>`;
+}
+
+function openModal(r) {
+  const body = $("modal-body");
+  const rec = obj(r);
+  if (!Object.keys(rec).length) {
+    body.innerHTML = `<div class="empty-note">Aucune donnée disponible pour cet élément.</div>`;
+    $("modal").hidden = false;
+    return;
+  }
+  const kv = [
+    ["log_id (clé Kafka)", rec.log_id],
+    ["Horodatage Kafka", rec.kafka_timestamp],
+    ["Temps événement", rec.time],
+    ["Date", rec.date],
+    ["Niveau", rec.level],
+    ["Composant", rec.component],
+    ["Nœud", rec.node],
+    ["Type", rec.type],
+    ["Étiquette", rec.label],
+    ["État parsing", rec.is_parsed === false ? "non parsé (ligne de continuation)" : "parsé"],
+    ["Epoch", rec.epoch],
+    ["node_repeat", rec.node_repeat],
+  ];
+  body.innerHTML =
+    `<div class="kv">${kv.map(([k, v]) => `<div class="k">${esc(k)}</div><div class="v">${esc(v ?? "–")}</div>`).join("")}</div>` +
+    `<h4>Contenu</h4><div class="raw-log">${esc(rec.content || "(vide)")}</div>` +
+    `<h4>Ligne brute</h4><div class="raw-log">${esc(rec.raw_log || "(vide)")}</div>`;
+  $("modal").hidden = false;
+}
+
+function closeModal() { $("modal").hidden = true; }
+
+function metricsRows(m) {
+  return `
+    <div class="qrow"><span class="k">Total lignes</span><span class="v">${fmt(m.total)}</span></div>
+    <div class="qrow"><span class="k">Lignes parsées</span><span class="v">${fmt(m.parsed)} (${pctStr(m.parsed, m.total)})</span></div>
+    <div class="qrow"><span class="k">Lignes non parsées</span><span class="v">${fmt(m.parse_errors)} (${pctStr(m.parse_errors, m.total)})</span></div>
+    <div class="qrow"><span class="k">Taux de parsing</span><span class="v">${rateStr(m.parse_rate)}</span></div>`;
+}
+
+function nullsTable(nulls, total) {
+  return Object.entries(obj(nulls)).map(([c, n]) => `
+    <tr><td>${esc(c)}</td><td>${fmt(n)}</td><td>${pctStr(n, total)}</td></tr>`).join("");
+}
+
+async function loadQuality() {
+  blockLoading("q-parse");
+  blockLoading("q-period");
+  blockLoading("q-invalid");
+  blockLoading("q-schema");
+  blockLoading("q-filtered");
+  const qnTb = document.querySelector("#q-nulls tbody");
+  if (qnTb) qnTb.innerHTML = Array.from({ length: 6 }, () =>
+    `<tr><td><span class="skel"></span></td><td><span class="skel"></span></td><td><span class="skel"></span></td></tr>`).join("");
+  const quTb = document.querySelector("#q-unparsed tbody");
+  if (quTb) quTb.innerHTML = `<tr><td colspan="2"><span class="skel"></span></td></tr>`;
+  try {
+    const [q, meta] = await Promise.all([api("/api/quality"), api("/api/meta")]);
+    const qq = obj(q);
+    const src = obj(qq.source);
+    const filt = obj(qq.filtered);
+    const total = src.total || 0;
+
+    // ---- source complète (indépendante des filtres) ----
+    $("q-parse").innerHTML = metricsRows(src) + `
+      <div class="qrow"><span class="k">Table interrogée</span><span class="v">${esc(qq.table)}</span></div>
+      <div class="qrow"><span class="k">Description</span><span class="v" style="font-weight:400">${esc(qq.table_description)}</span></div>`;
+
+    const ep = obj(meta.event_period), iw = obj(meta.ingest_window);
+    $("q-period").innerHTML = `
+      <div class="qrow"><span class="k">Premier événement</span><span class="v">${esc(ep.first_time || "–")}</span></div>
+      <div class="qrow"><span class="k">Dernier événement</span><span class="v">${esc(ep.last_time || "–")}</span></div>
+      <div class="qrow"><span class="k">Jours couverts</span><span class="v">${esc(ep.first_event || "–")} → ${esc(ep.last_event || "–")}</span></div>
+      <div class="qrow"><span class="k">Premier ingest Kafka</span><span class="v">${esc(iw.first_ingest || "–")}</span></div>
+      <div class="qrow"><span class="k">Dernier ingest Kafka</span><span class="v">${esc(iw.last_ingest || "–")}</span></div>
+      <div class="qrow"><span class="k">Source dataset</span><span class="v" style="font-weight:400">BGL.log — 4 747 963 lignes (~709 Mo), dataset complet ingéré via Kafka (rejeu historique 2026)</span></div>`;
+
+    if (qnTb) qnTb.innerHTML = nullsTable(src.null_counts, total) ||
+      `<tr><td colspan="3" class="empty-note">Aucune valeur nulle.</td></tr>`;
+
+    $("q-invalid").innerHTML = `
+      <div class="qrow"><span class="k">Dates invalides (lignes parsées)</span><span class="v">${fmt(src.invalid_dates)}</span></div>
+      <div class="qrow"><span class="k">Heures invalides/courtes (parsées)</span><span class="v">${fmt(src.invalid_times)}</span></div>
+      <div class="qrow"><span class="k">Note</span><span class="v" style="font-weight:400">les dates nulles correspondent aux lignes non parsées</span></div>`;
+
+    // ---- qualité du résultat filtré (uniquement si filtres actifs) ----
+    const fcard = $("q-filtered-card");
+    if (qq.filters_active && fcard) {
+      fcard.hidden = false;
+      const fm = Object.entries(obj(qq.filter_meta)).map(([k, v]) => `${k}=${v}`).join(", ");
+      $("q-filtered-meta").textContent = `— filtres : ${fm}`;
+      const nonNull = Object.entries(obj(filt.null_counts)).filter(([, n]) => n > 0);
+      $("q-filtered").innerHTML = `
+        <div class="quality-block">${metricsRows(filt)}
+          <div class="qrow"><span class="k">Dates invalides</span><span class="v">${fmt(filt.invalid_dates)}</span></div>
+          <div class="qrow"><span class="k">Heures invalides</span><span class="v">${fmt(filt.invalid_times)}</span></div>
+        </div>
+        ${nonNull.length ? `<div class="table-wrap" style="max-height:none;margin-top:10px;"><table><thead><tr><th>Colonne</th><th>NULL</th><th>%</th></tr></thead><tbody>${nullsTable(Object.fromEntries(nonNull), filt.total)}</tbody></table></div>`
+                        : `<div class="empty-note">Aucune valeur nulle dans le résultat filtré.</div>`}`;
+    } else if (fcard) {
+      fcard.hidden = true;
+      $("q-filtered").innerHTML = "";
+    }
+
+    const samples = arr(qq.unparsed_samples);
+    if (quTb) quTb.innerHTML = samples.length
+      ? samples.map((r) => { const rr = obj(r); return `<tr><td>${esc(rr.log_id ?? "–")}</td><td class="content-cell">${esc(rr.raw_log)}</td></tr>`; }).join("")
+      : `<tr><td colspan="2" class="empty-note">Aucune ligne non parsée.</td></tr>`;
+
+    const schema = arr(qq.schema);
+    $("q-schema").innerHTML = `<table>${schema.map((s) => { const ss = obj(s); return `<tr><td>${esc(ss.column)}</td><td>${esc(ss.type)}</td></tr>`; }).join("")}</table>`;
+  } catch (e) {
+    ["q-parse", "q-period", "q-invalid", "q-schema", "q-filtered"].forEach((id) => {
+      const el = $(id); if (el) el.innerHTML = `<div class="state show error">Erreur : ${esc(e.message)}</div>`;
+    });
+    if (qnTb) qnTb.innerHTML = `<tr><td colspan="3" class="state show error">Erreur : ${esc(e.message)}</td></tr>`;
+    if (quTb) quTb.innerHTML = `<tr><td colspan="2" class="state show error">Erreur : ${esc(e.message)}</td></tr>`;
+    toast("Qualité : " + e.message);
+  }
+}
+
+/* ---------------- filters / chips ---------------- */
+
+/* Retry escape hatch: if loadOptions() failed, the selects contain a single
+   "__retry" option — choosing it reloads the filter options. */
+["f-level", "f-component", "f-node", "f-label"].forEach((id) =>
+  $(id).addEventListener("change", (e) => {
+    if (e.target.value === "__retry") loadOptions();
+  }));
+
+function readFilterInputs() {
+  const clean = (v) => (v === "__retry" ? "" : v);
+  state.filters.q = $("f-q").value.trim();
+  state.filters.level = clean($("f-level").value);
+  state.filters.component = clean($("f-component").value);
+  state.filters.node = clean($("f-node").value);
+  state.filters.label = clean($("f-label").value);
+  state.filters.parsed = $("f-parsed").value;
+  state.filters.from = $("f-from").value.replaceAll("-", ".");
+  state.filters.to = $("f-to").value.replaceAll("-", ".");
+  state.filters.table = $("f-table").value;
+}
+
+function renderChips() {
+  const labels = { q: "Recherche", level: "Niveau", component: "Composant", node: "Nœud",
+                   label: "Étiquette", parsed: "Parsing", from: "Du", to: "Au" };
+  const chips = Object.entries(state.filters)
+    .filter(([k, v]) => v && k !== "table")
+    .map(([k, v]) => `<span class="chip" data-k="${k}" title="Cliquer pour retirer"><b>${labels[k]}</b>&nbsp;: ${esc(v === "unlabeled" ? "non étiquetées" : v)} ✕</span>`);
+  if (state.filters.table !== "bgl.logs_full")
+    chips.unshift(`<span class="chip"><b>Source</b>&nbsp;: ${esc(state.filters.table)}</span>`);
+  const box = $("active-chips");
+  box.innerHTML = chips.join("");
+  box.querySelectorAll(".chip[data-k]").forEach((c) =>
+    c.addEventListener("click", () => {
+      state.filters[c.dataset.k] = "";
+      syncFilterInputs();
+      renderChips();
+      state.page = 1;
+      loadCurrentView();
+    }));
+}
+
+function applyFilters() {
+  readFilterInputs();
+  renderChips();
+  state.page = 1;
+  loadHealth();
+  loadCurrentView();
+}
+
+function resetFilters() {
+  $("f-q").value = "";
+  ["f-level", "f-component", "f-node", "f-label", "f-parsed"].forEach((id) => { $(id).selectedIndex = 0; });
+  $("f-from").value = ""; $("f-to").value = "";
+  applyFilters();
+}
+
+/* ---------------- streaming monitor ---------------- */
+
+const sm = {
+  series: [],          // {t, batches, bytes, offset} — cumul observé depuis l'ouverture
+  timer: null,
+  logsTimer: null,
+  metric: "batches",
+  loading: false,
+  prevCommits: undefined, // detect idle: RUNNING but counters not moving
+};
+
+function fmtBytes(n) {
+  if (n == null) return "–";
+  const u = ["o", "Ko", "Mo", "Go", "To"];
+  let v = n, i = 0;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+  return v.toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + " " + u[i];
+}
+
+function fmtDur(ms) {
+  if (ms == null) return "–";
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return s + " s";
+  const m = Math.floor(s / 60);
+  if (m < 60) return m + " min " + (s % 60) + " s";
+  return Math.floor(m / 60) + " h " + (m % 60) + " min";
+}
+
+function smUnavailable(v) { return v == null ? "indisponible" : fmt(v); }
+
+function smQRow(k, v) {
+  return `<div class="qrow"><span class="k">${esc(k)}</span><span class="v">${v}</span></div>`;
+}
+
+function smStatusBadge(status) {
+  const b = $("sm-state-badge");
+  if (!b) return;
+  const map = {
+    RUNNING: ["EN COURS", "badge run"],
+    STOPPED: ["ARRÊTÉ", "badge stop"],
+    UNKNOWN: ["INCONNU", "badge unk"],
+  };
+  const [label, cls] = map[status] || map.UNKNOWN;
+  b.textContent = label;
+  b.className = cls;
+}
+
+function smRenderSpark(spark) {
+  const el = $("sm-spark");
+  if (!el) return;
+  if (!spark || !spark.reachable) {
+    el.innerHTML = `<div class="state show error">Spark master indisponible${spark && spark.error ? " : " + esc(spark.error) : ""}</div>`;
+    return;
+  }
+  const appFound = spark.app_found;
+  el.innerHTML = [
+    smQRow("État application", appFound
+      ? `<span class="badge ${String(spark.state).toUpperCase() === "RUNNING" ? "run" : "stop"}">${esc(spark.state || "?")}</span>`
+      : `<span class="badge dim">non enregistrée</span>`),
+    smQRow("Application", esc(spark.app_id || "–")),
+    smQRow("Nom", esc(STREAM_APP_FALLBACK)),
+    smQRow("Démarrée le", esc(spark.started_at || "–")),
+    smQRow("Durée", esc(fmtDur(spark.duration_ms))),
+    smQRow("Cœurs alloués", esc(spark.cores ?? "–")),
+    smQRow("Utilisateur", esc(spark.user || "–")),
+    smQRow("Workers vivants", esc(spark.workers_alive ?? "–")),
+    smQRow("Cœurs worker", `${esc(spark.worker_cores_used ?? "–")} / ${esc(spark.worker_cores ?? "–")} utilisés`),
+  ].join("");
+}
+
+// app name is fixed server-side; keep a label without hardcoding config here
+const STREAM_APP_FALLBACK = "BGL-Log-Streaming";
+
+function smRenderHdfs(hdfs) {
+  const el = $("sm-hdfs");
+  if (!el) return;
+  const ck = obj(hdfs.checkpoint), out = obj(hdfs.output);
+  const ckErr = ck.error, outErr = out.error;
+  const rows = [];
+  if (ckErr) rows.push(smQRow("Checkpoint", `<span class="err-text">${esc(ck.path || "")} — erreur : ${esc(ckErr)}</span>`));
+  else rows.push(
+    smQRow("Checkpoint", esc(ck.path || "–")),
+    smQRow("Micro-batches commités", esc(ck.commits ?? "–")),
+    smQRow("Dernier batch", ck.last_batch_id != null ? `#${ck.last_batch_id}` : "–"),
+    smQRow("Commit du", esc((ck.last_commit_at || "–").replace("T", " ").slice(0, 23))),
+  );
+  if (outErr) rows.push(smQRow("Sortie Parquet", `<span class="err-text">${esc(out.path || "")} — erreur : ${esc(outErr)}</span>`));
+  else rows.push(
+    smQRow("Sortie Parquet", esc(out.path || "–")),
+    smQRow("Fichiers", esc(out.files ?? "–")),
+    smQRow("Taille totale", esc(fmtBytes(out.bytes))),
+    smQRow("Dernière écriture", esc((out.last_write_at || "–").replace("T", " ").slice(0, 23))),
+  );
+  el.innerHTML = rows.join("");
+}
+
+function smRenderOffsets(kafka) {
+  const tb = document.querySelector("#sm-offsets tbody");
+  const note = $("sm-offsets-note");
+  if (!tb) return;
+  if (!kafka || !kafka.reachable) {
+    tb.innerHTML = "";
+    if (note) note.innerHTML = `<div class="state show error">Kafka indisponible${kafka && kafka.error ? " : " + esc(kafka.error) : ""}</div>`;
+    return;
+  }
+  if (note) note.innerHTML = "";
+  tb.innerHTML = arr(kafka.partitions).map((p) => {
+    const pp = obj(p);
+    return `<tr><td>P${esc(pp.partition)}</td><td>${fmt(pp.end_offset)}</td></tr>`;
+  }).join("") +
+    `<tr><td><b>Total</b></td><td><b>${fmt(kafka.total_end_offset)}</b></td></tr>`;
+}
+
+function smDrawChart() {
+  const canvas = $("sm-chart");
+  if (!canvas) return;
+  const pts = sm.series
+    .map((s) => ({ bucket: s.t, count: s[sm.metric] }))
+    .filter((p) => p.count != null);
+  drawWhenReady("sm-chart", drawLine, pts,
+    "En attente de données — le pipeline est peut-être inactif (aucun nouveau message).");
+}
+
+async function loadStreaming() {
+  if (sm.loading) return;
+  sm.loading = true;
+  try {
+    const d = obj(await api("/api/streaming/status"));
+    const kafka = obj(d.kafka), hdfs = obj(d.hdfs), ck = obj(hdfs.checkpoint),
+          out = obj(hdfs.output), persisted = obj(d.persisted);
+
+    smStatusBadge(d.consumer_status);
+    $("sm-app-id").textContent = d.spark && d.spark.app_id ? d.spark.app_id : "";
+    const ts = d.checked_at ? new Date(d.checked_at) : new Date();
+    $("sm-last-refresh").textContent =
+      "actualisation : " + ts.toLocaleTimeString("fr-FR") +
+      " — " + ts.toLocaleDateString("fr-FR");
+
+    $("sm-kpi-produced").textContent = kafka.reachable ? fmt(kafka.total_end_offset) : "indisponible";
+    $("sm-kpi-persisted").textContent = persisted.rows != null ? fmt(persisted.rows) : "indisponible";
+    $("sm-kpi-lag").textContent = persisted.lag_estimate != null ? fmt(persisted.lag_estimate) : "indisponible";
+    $("sm-kpi-lag").title = persisted.lag_note || "";
+    $("sm-kpi-batches").textContent = ck.commits != null ? fmt(ck.commits) : "indisponible";
+    $("sm-kpi-lastbatch").textContent = ck.last_batch_id != null ? "#" + ck.last_batch_id : "–";
+    $("sm-kpi-files").textContent = out.files != null ? fmt(out.files) : "indisponible";
+
+    smRenderSpark(obj(d.spark));
+    smRenderHdfs(hdfs);
+    smRenderOffsets(kafka);
+
+    // Idle detection: consumer RUNNING + lag 0 + no new committed batch since
+    // the previous poll → it is alive but waiting for new Kafka messages.
+    const idleNote = $("sm-idle-note");
+    if (idleNote) {
+      const commits = ck.commits;
+      const lag = persisted.lag_estimate;
+      const running = d.consumer_status === "RUNNING";
+      const unchanged = sm.prevCommits !== undefined && commits != null &&
+                        commits === sm.prevCommits;
+      if (running && lag === 0 && unchanged) {
+        idleNote.hidden = false;
+        idleNote.textContent =
+          "Consumer RUNNING mais inactif : rejeu terminé, en attente de nouveaux " +
+          "messages Kafka. Les compteurs ci-dessous sont cumulés et n'évoluent plus.";
+      } else {
+        idleNote.hidden = true;
+        idleNote.textContent = "";
+      }
+      if (commits != null) sm.prevCommits = commits;
+    }
+
+    sm.series.push({
+      t: ts.toLocaleTimeString("fr-FR", { hour12: false }),
+      batches: ck.commits ?? null,
+      bytes: out.bytes ?? null,
+      offset: kafka.total_end_offset ?? null,
+    });
+    if (sm.series.length > 240) sm.series.splice(0, sm.series.length - 240);
+    smDrawChart();
+  } catch (e) {
+    smStatusBadge("UNKNOWN");
+    $("sm-last-refresh").textContent = "actualisation : erreur — " + e.message;
+  } finally {
+    sm.loading = false;
+  }
+}
+
+async function loadStreamingLogs() {
+  const st = $("sm-logs-state");
+  const tb = document.querySelector("#sm-logs tbody");
+  stateMsg(st, true);
+  try {
+    const d = obj(await api("/api/streaming/recent-logs"));
+    const recs = arr(d.records);
+    if (d.ok === false) { stateMsg(st, false, d.error || "indisponible"); return; }
+    $("sm-logs-age").textContent = d.last_ingest_at
+      ? "dernier ingest : " + String(d.last_ingest_at).replace("T", " ").slice(0, 23)
+      : "";
+    if (!recs.length) {
+      tb.innerHTML = "";
+      stateMsg(st, false, null, true,
+        "Aucun log dans la fenêtre récente — le consumer est en attente de nouveaux messages.");
+      return;
+    }
+    stateMsg(st, false);
+    tb.innerHTML = recs.map((r) => {
+      const rr = obj(r);
+      const kt = rr.kafka_timestamp ? String(rr.kafka_timestamp).replace("T", " ").slice(0, 23) : "–";
+      return `<tr>
+        <td>${esc(kt)}</td>
+        <td>${lvlBadge(rr.level)}</td>
+        <td>${esc(rr.component) || "–"}</td>
+        <td>${rr.label && rr.label !== "-" ? `<span class="badge lbl">${esc(rr.label)}</span>` : `<span class="badge dim">-</span>`}</td>
+        <td class="content-cell">${esc(String(rr.content || "").slice(0, 140))}</td>
+      </tr>`;
+    }).join("");
+  } catch (e) {
+    stateMsg(st, false, e.message);
+  }
+}
+
+function startSmPolling() {
+  if (sm.timer) return;
+  loadStreaming().catch(() => {});
+  loadStreamingLogs().catch(() => {});
+  sm.timer = setInterval(() => loadStreaming().catch(() => {}), 8000);
+  sm.logsTimer = setInterval(() => loadStreamingLogs().catch(() => {}), 30000);
+}
+
+function stopSmPolling() {
+  if (sm.timer) { clearInterval(sm.timer); sm.timer = null; }
+  if (sm.logsTimer) { clearInterval(sm.logsTimer); sm.logsTimer = null; }
+}
+
+/* ---------------- view switching ---------------- */
+
+const loaders = {
+  overview: loadOverview,
+  analytics: loadAnalytics,
+  explorer: loadExplorer,
+  quality: loadQuality,
+  streaming: loadStreaming,
+};
+
+function loadCurrentView() {
+  loaders[state.view]().catch((e) => toast(e.message));
+}
+
+function switchView(name) {
+  state.view = name;
+  document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
+  document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + name));
+  if (name === "streaming") startSmPolling(); else stopSmPolling();
+  // redraw after the view becomes visible (clientWidth > 0)
+  requestAnimationFrame(() => loadCurrentView());
+}
+
+/* ---------------- wiring ---------------- */
+
+document.querySelectorAll(".nav-btn").forEach((b) =>
+  b.addEventListener("click", () => switchView(b.dataset.view)));
+
+$("f-apply").addEventListener("click", applyFilters);
+$("f-reset").addEventListener("click", resetFilters);
+$("f-q").addEventListener("keydown", (e) => { if (e.key === "Enter") applyFilters(); });
+$("f-table").addEventListener("change", applyFilters);
+
+function intervalHandler(prefix, stateKey, otherCanvasRedraw) {
+  $(prefix + "-interval").addEventListener("click", (e) => {
+    if (!e.target.dataset.i) return;
+    state[stateKey] = e.target.dataset.i;
+    document.querySelectorAll("#" + prefix + "-interval button").forEach((b) =>
+      b.classList.toggle("active", b === e.target));
+    loadCurrentView().catch((er) => toast(er.message));
+  });
+}
+intervalHandler("ov", "ovInterval");
+intervalHandler("an", "anInterval");
+
+$("sm-metric").addEventListener("click", (e) => {
+  if (!e.target.dataset.m) return;
+  sm.metric = e.target.dataset.m;
+  document.querySelectorAll("#sm-metric button").forEach((b) =>
+    b.classList.toggle("active", b === e.target));
+  smDrawChart();
+});
+
+$("pg-prev").addEventListener("click", () => { if (state.page > 1) { state.page--; loadExplorer(); } });
+$("pg-next").addEventListener("click", () => { state.page++; loadExplorer(); });
+$("pg-size").addEventListener("change", () => { state.size = +$("pg-size").value; state.page = 1; loadExplorer(); });
+$("ex-sort").addEventListener("change", () => { state.sort = $("ex-sort").value; state.page = 1; loadExplorer(); });
+$("ex-dir").addEventListener("click", () => {
+  state.dir = state.dir === "desc" ? "asc" : "desc";
+  $("ex-dir").textContent = state.dir === "desc" ? "▼" : "▲";
+  state.page = 1; loadExplorer();
+});
+
+$("modal-close").addEventListener("click", closeModal);
+$("modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("modal").hidden) closeModal(); });
+
+/* Debounced resize: redraw charts only, no loops (canvas is not layout-sized). */
+let resizeTimer = null;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (state.view === "overview") loadOverview().catch(() => {});
+    else if (state.view === "analytics") loadAnalytics().catch(() => {});
+  }, 200);
+});
+
+/* ---------------- init ---------------- */
+
+(async function init() {
+  await Promise.allSettled([loadMeta(), loadOptions(), loadHealth()]);
+  syncFilterInputs();
+  await loadOverview();
+})();
