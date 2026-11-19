@@ -1,23 +1,44 @@
 {
+  "config": {
+    "active_minutes_only": true,
+    "feature_cols": [
+      "total",
+      "fatal_part",
+      "error_part",
+      "n_components",
+      "delta_total",
+      "minutes_since_prev_activity"
+    ],
+    "threshold_selection": "last 10% of train, max F1",
+    "threshold": 0.6239383423461905,
+    "validation_f1": 0.1568627450980392,
+    "n_train": 22132,
+    "n_val": 2214,
+    "n_test": 5533,
+    "n_active_minutes": 27665,
+    "n_continuous_minutes": 309192
+  },
   "isolation_forest": {
-    "precision": 0.06321171275854055,
-    "recall": 1.0,
-    "f1": 0.11890710382513661,
-    "roc_auc": 0.9970316890542013,
-    "pr_auc": 0.49839331743454984,
+    "precision": 0.695906432748538,
+    "recall": 0.3098958333333333,
+    "f1": 0.42882882882882883,
+    "roc_auc": 0.9489790189842687,
+    "pr_auc": 0.5452453972117622,
+    "precision_at_50": 0.5,
+    "precision_at_100": 0.65,
     "confusion_matrix": {
-      "tn": 57536,
-      "fp": 4031,
-      "fn": 0,
-      "tp": 272
+      "tn": 5097,
+      "fp": 52,
+      "fn": 265,
+      "tp": 119
     }
   },
   "baselines": {
-    "total_p99_train": 390.0,
+    "total_p99_train": 2772.6899999999987,
     "fatal_ratio_gt_0": {
-      "precision": 0.6932989690721649,
-      "recall": 0.9889705882352942,
-      "f1": 0.8151515151515152
+      "precision": 0.704119850187266,
+      "recall": 0.9791666666666666,
+      "f1": 0.8191721132897604
     },
     "error_ratio_gt_0.5": {
       "precision": 0.0,
@@ -25,18 +46,369 @@
       "f1": 0.0
     },
     "total_gt_p99_train": {
-      "precision": 0.11940298507462686,
-      "recall": 0.058823529411764705,
-      "f1": 0.07881773399014778
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
     }
   },
+  "hybrid": {
+    "rule": "fatal_part > 0 OR (anomaly_score > seuil AND fatal_part = 0)",
+    "precision": 0.6505190311418685,
+    "recall": 0.9791666666666666,
+    "f1": 0.7817047817047817,
+    "alerts_iforest_only": 44,
+    "alerts_fatal_only": 534
+  },
   "incident_eval": {
-    "real_incidents": 129,
-    "real_incidents_detected": 129,
-    "incident_recall": 1.0,
-    "false_alert_incidents": 1019,
-    "predicted_positive_minutes": 4303,
+    "real_incidents": 191,
+    "real_incidents_detected": 82,
+    "incident_recall": 0.4293193717277487,
+    "false_alert_incidents": 23,
+    "predicted_positive_minutes": 171,
     "gap_minutes": 2
+  },
+  "top20_if_alerts_no_fatal": [
+    {
+      "window_start": "2005-12-01 16:35:00",
+      "total": 8564,
+      "error_part": 0.0,
+      "n_components": 3,
+      "anomaly_score": 0.7450346318659434,
+      "has_label_event": false,
+      "dominant_component": "KERNEL",
+      "dominant_component_count": 8560,
+      "minute_total": 8564,
+      "dominant_content": "0 microseconds spent in the rbs signal handler during 0 calls. 0 microseconds was the maximum time for a single instance of a correctable ddr.",
+      "dominant_content_component": "KERNEL",
+      "dominant_content_count": 1
+    },
+    {
+      "window_start": "2005-12-01 14:37:00",
+      "total": 1297,
+      "error_part": 0.0,
+      "n_components": 3,
+      "anomaly_score": 0.6994719446232363,
+      "has_label_event": false,
+      "dominant_component": "KERNEL",
+      "dominant_component_count": 1293,
+      "minute_total": 1297,
+      "dominant_content": "0 microseconds spent in the rbs signal handler during 0 calls. 0 microseconds was the maximum time for a single instance of a correctable ddr.",
+      "dominant_content_component": "KERNEL",
+      "dominant_content_count": 1
+    },
+    {
+      "window_start": "2005-11-11 07:03:00",
+      "total": 3477,
+      "error_part": 0.0,
+      "n_components": 1,
+      "anomaly_score": 0.6860132105081802,
+      "has_label_event": false,
+      "dominant_component": "KERNEL",
+      "dominant_component_count": 3477,
+      "minute_total": 3477,
+      "dominant_content": "iar 00106470 dear 0246db0c",
+      "dominant_content_component": "KERNEL",
+      "dominant_content_count": 1
+    },
+    {
+      "window_start": "2005-12-01 14:36:00",
+      "total": 6543,
+      "error_part": 0.0,
+      "n_components": 1,
+      "anomaly_score": 0.6749577910674847,
+      "has_label_event": false,
+      "dominant_component": "KERNEL",
+      "dominant_component_count": 6543,
+      "minute_total": 6543,
+      "dominant_content": "0 microseconds spent in the rbs signal handler during 0 calls. 0 microseconds was the maximum time for a single instance of a correctable ddr.",
+      "dominant_content_component": "KERNEL",
+      "dominant_content_count": 3187
+    },
+    {
+      "window_start": "2005-12-01 14:45:00",
+      "total": 6738,
+      "error_part": 0.0,
+      "n_components": 1,
+      "anomaly_score": 0.6749577910674847,
+      "has_label_event": false,
+      "dominant_component": "KERNEL",
+      "dominant_component_count": 6738,
+      "minute_total": 6738,
+      "dominant_content": "0 microseconds spent in the rbs signal handler during 0 calls. 0 microseconds was the maximum time for a single instance of a correctable ddr.",
+      "dominant_content_component": "KERNEL",
+      "dominant_content_count": 3350
+    },
+    {
+      "window_start": "2005-12-01 14:48:00",
+      "total": 6861,
+      "error_part": 0.0,
+      "n_components": 1,
+      "anomaly_score": 0.6749577910674847,
+      "has_label_event": false,
+      "dominant_component": "KERNEL",
+      "dominant_component_count": 6861,
+      "minute_total": 6861,
+      "dominant_content": "0 microseconds spent in the rbs signal handler during 0 calls. 0 microseconds was the maximum time for a single instance of a correctable ddr.",
+      "dominant_content_component": "KERNEL",
+      "dominant_content_count": 3414
+    },
+    {
+      "window_start": "2005-12-01 16:45:00",
+      "total": 7309,
+      "error_part": 0.0,
+      "n_components": 1,
+      "anomaly_score": 0.6749577910674847,
+      "has_label_event": false,
+      "dominant_component": "KERNEL",
+      "dominant_component_count": 7309,
+      "minute_total": 7309,
+      "dominant_content": "0 microseconds spent in the rbs signal handler during 0 calls. 0 microseconds was the maximum time for a single instance of a correctable ddr.",
+      "dominant_content_component": "KERNEL",
+      "dominant_content_count": 3649
+    },
+    {
+      "window_start": "2005-12-01 16:33:00",
+      "total": 7961,
+      "error_part": 0.0,
+      "n_components": 1,
+      "anomaly_score": 0.6740450743290357,
+      "has_label_event": false,
+      "dominant_component": "KERNEL",
+      "dominant_component_count": 7961,
+      "minute_total": 7961,
+      "dominant_content": "0 microseconds spent in the rbs signal handler during 0 calls. 0 microseconds was the maximum time for a single instance of a correctable ddr.",
+      "dominant_content_component": "KERNEL",
+      "dominant_content_count": 3931
+    },
+    {
+      "window_start": "2005-12-01 16:41:00",
+      "total": 15670,
+      "error_part": 0.0,
+      "n_components": 1,
+      "anomaly_score": 0.6735543826877753,
+      "has_label_event": false,
+      "dominant_component": "KERNEL",
+      "dominant_component_count": 15670,
+      "minute_total": 15670,
+      "dominant_content": "0 microseconds spent in the rbs signal handler during 0 calls. 0 microseconds was the maximum time for a single instance of a correctable ddr.",
+      "dominant_content_component": "KERNEL",
+      "dominant_content_count": 7789
+    },
+    {
+      "window_start": "2005-12-01 16:39:00",
+      "total": 4983,
+      "error_part": 0.0,
+      "n_components": 1,
+      "anomaly_score": 0.6734918425280174,
+      "has_label_event": false,
+      "dominant_component": "KERNEL",
+      "dominant_component_count": 4983,
+      "minute_total": 4983,
+      "dominant_content": "0 microseconds spent in the rbs signal handler during 0 calls. 0 microseconds was the maximum time for a single instance of a correctable ddr.",
+      "dominant_content_component": "KERNEL",
+      "dominant_content_count": 2489
+    },
+    {
+      "window_start": "2005-12-01 14:35:00",
+      "total": 12294,
+      "error_part": 0.0,
+      "n_components": 1,
+      "anomaly_score": 0.6730988191414012,
+      "has_label_event": false,
+      "dominant_component": "KERNEL",
+      "dominant_component_count": 12294,
+      "minute_total": 12294,
+      "dominant_content": "0 microseconds spent in the rbs signal handler during 0 calls. 0 microseconds was the maximum time for a single instance of a correctable ddr.",
+      "dominant_content_component": "KERNEL",
+      "dominant_content_count": 6123
+    },
+    {
+      "window_start": "2005-12-01 14:44:00",
+      "total": 11489,
+      "error_part": 0.0,
+      "n_components": 1,
+      "anomaly_score": 0.6730988191414012,
+      "has_label_event": false,
+      "dominant_component": "KERNEL",
+      "dominant_component_count": 11489,
+      "minute_total": 11489,
+      "dominant_content": "0 microseconds spent in the rbs signal handler during 0 calls. 0 microseconds was the maximum time for a single instance of a correctable ddr.",
+      "dominant_content_component": "KERNEL",
+      "dominant_content_count": 5732
+    },
+    {
+      "window_start": "2005-12-01 16:32:00",
+      "total": 11192,
+      "error_part": 0.0,
+      "n_components": 1,
+      "anomaly_score": 0.6730988191414012,
+      "has_label_event": false,
+      "dominant_component": "KERNEL",
+      "dominant_component_count": 11192,
+      "minute_total": 11192,
+      "dominant_content": "0 microseconds spent in the rbs signal handler during 0 calls. 0 microseconds was the maximum time for a single instance of a correctable ddr.",
+      "dominant_content_component": "KERNEL",
+      "dominant_content_count": 5575
+    },
+    {
+      "window_start": "2005-12-01 16:38:00",
+      "total": 12624,
+      "error_part": 0.0,
+      "n_components": 1,
+      "anomaly_score": 0.6730988191414012,
+      "has_label_event": false,
+      "dominant_component": "KERNEL",
+      "dominant_component_count": 12624,
+      "minute_total": 12624,
+      "dominant_content": "0 microseconds spent in the rbs signal handler during 0 calls. 0 microseconds was the maximum time for a single instance of a correctable ddr.",
+      "dominant_content_component": "KERNEL",
+      "dominant_content_count": 6265
+    },
+    {
+      "window_start": "2005-12-01 16:29:00",
+      "total": 10915,
+      "error_part": 0.0,
+      "n_components": 1,
+      "anomaly_score": 0.6721886162116908,
+      "has_label_event": false,
+      "dominant_component": "KERNEL",
+      "dominant_component_count": 10915,
+      "minute_total": 10915,
+      "dominant_content": "0 microseconds spent in the rbs signal handler during 0 calls. 0 microseconds was the maximum time for a single instance of a correctable ddr.",
+      "dominant_content_component": "KERNEL",
+      "dominant_content_count": 5445
+    },
+    {
+      "window_start": "2005-12-01 16:44:00",
+      "total": 11158,
+      "error_part": 0.0,
+      "n_components": 1,
+      "anomaly_score": 0.6721886162116908,
+      "has_label_event": false,
+      "dominant_component": "KERNEL",
+      "dominant_component_count": 11158,
+      "minute_total": 11158,
+      "dominant_content": "0 microseconds spent in the rbs signal handler during 0 calls. 0 microseconds was the maximum time for a single instance of a correctable ddr.",
+      "dominant_content_component": "KERNEL",
+      "dominant_content_count": 5565
+    },
+    {
+      "window_start": "2005-12-01 14:38:00",
+      "total": 10828,
+      "error_part": 0.0,
+      "n_components": 1,
+      "anomaly_score": 0.6717339764116915,
+      "has_label_event": false,
+      "dominant_component": "KERNEL",
+      "dominant_component_count": 10828,
+      "minute_total": 10828,
+      "dominant_content": "0 microseconds spent in the rbs signal handler during 0 calls. 0 microseconds was the maximum time for a single instance of a correctable ddr.",
+      "dominant_content_component": "KERNEL",
+      "dominant_content_count": 5374
+    },
+    {
+      "window_start": "2005-12-01 14:47:00",
+      "total": 10615,
+      "error_part": 0.0,
+      "n_components": 1,
+      "anomaly_score": 0.6705987217650357,
+      "has_label_event": false,
+      "dominant_component": "KERNEL",
+      "dominant_component_count": 10615,
+      "minute_total": 10615,
+      "dominant_content": "0 microseconds spent in the rbs signal handler during 0 calls. 0 microseconds was the maximum time for a single instance of a correctable ddr.",
+      "dominant_content_component": "KERNEL",
+      "dominant_content_count": 5286
+    },
+    {
+      "window_start": "2005-12-01 14:50:00",
+      "total": 6692,
+      "error_part": 0.0,
+      "n_components": 1,
+      "anomaly_score": 0.6705987217650357,
+      "has_label_event": false,
+      "dominant_component": "KERNEL",
+      "dominant_component_count": 6692,
+      "minute_total": 6692,
+      "dominant_content": "0 microseconds spent in the rbs signal handler during 0 calls. 0 microseconds was the maximum time for a single instance of a correctable ddr.",
+      "dominant_content_component": "KERNEL",
+      "dominant_content_count": 3348
+    },
+    {
+      "window_start": "2005-12-01 16:47:00",
+      "total": 7391,
+      "error_part": 0.0,
+      "n_components": 1,
+      "anomaly_score": 0.6705987217650357,
+      "has_label_event": false,
+      "dominant_component": "KERNEL",
+      "dominant_component_count": 7391,
+      "minute_total": 7391,
+      "dominant_content": "0 microseconds spent in the rbs signal handler during 0 calls. 0 microseconds was the maximum time for a single instance of a correctable ddr.",
+      "dominant_content_component": "KERNEL",
+      "dominant_content_count": 3692
+    }
+  ],
+  "component_audit": {
+    "reference_components": [
+      "APP",
+      "BGLMASTER",
+      "CMCS",
+      "DISCOVERY",
+      "HARDWARE",
+      "KERNEL",
+      "LINKCARD",
+      "MMCS",
+      "MONITOR",
+      "SERV_NET"
+    ],
+    "distinct_components_seen": 14,
+    "rows_outside_valid_components": 316,
+    "outside_components": [
+      {
+        "component": "FATAL",
+        "count": 306
+      },
+      {
+        "component": "a",
+        "count": 4
+      },
+      {
+        "component": "0",
+        "count": 4
+      },
+      {
+        "component": "iar",
+        "count": 2
+      }
+    ],
+    "examples": [
+      {
+        "log_id": "900595",
+        "component": "FATAL",
+        "content": "job 20305 timed out. Block freed."
+      },
+      {
+        "log_id": "1007353",
+        "component": "FATAL",
+        "content": "job 20524 timed out. Block freed."
+      },
+      {
+        "log_id": "1104996",
+        "component": "FATAL",
+        "content": "job 20609 timed out. Block freed."
+      },
+      {
+        "log_id": "1104997",
+        "component": "FATAL",
+        "content": "job 20607 timed out. Block freed."
+      },
+      {
+        "log_id": "1110115",
+        "component": "FATAL",
+        "content": "job 20697 timed out. Block freed."
+      }
+    ]
   },
   "window_2005_12_01_16_35": {
     "minute_idx": 18890915,
@@ -48,11 +420,11 @@
         "count": 8560
       },
       {
-        "component": "0",
+        "component": "a",
         "count": 2
       },
       {
-        "component": "a",
+        "component": "0",
         "count": 2
       }
     ],

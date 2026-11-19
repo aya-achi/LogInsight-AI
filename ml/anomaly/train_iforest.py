@@ -133,6 +133,20 @@ def build_features(windows_df, label_minutes):
         feat[col] = feat[col].fillna(0.0)
     feat["delta_total"] = feat["total"].diff().fillna(0).astype(np.int64)
 
+    # minutes ecoulees depuis la minute active precedente
+    is_active = feat["total"] > 0
+    prev_active = (
+        pd.Series(feat.index, index=feat.index)
+        .where(is_active)
+        .ffill()
+        .shift(1)
+        .to_numpy(dtype=np.float64)
+    )
+    mins = feat.index.to_numpy(dtype=np.int64)
+    feat["minutes_since_prev_activity"] = np.where(
+        np.isnan(prev_active), mins - mins[0] + 1, mins - prev_active
+    ).astype(np.int64)
+
     feat["has_label_event"] = feat.index.isin(label_minutes)
     feat = feat.reset_index(drop=True)
     return feat.sort_values("window_start").reset_index(drop=True)
@@ -144,6 +158,7 @@ FEATURE_COLS = [
     "error_part",
     "n_components",
     "delta_total",
+    "minutes_since_prev_activity",
 ]
 
 
@@ -248,6 +263,112 @@ def _load_features():
     return pd.read_parquet(LOCAL_FEATURES)
 
 
+def _best_f1_threshold(y_true, scores):
+    """Seuil maximisant le F1 sur un jeu de validation (tri par score desc)."""
+    order = np.argsort(-scores, kind="stable")
+    ys = y_true[order].astype(np.int64)
+    ss = scores[order]
+    tp_cum = np.cumsum(ys)
+    fp_cum = np.cumsum(1 - ys)
+    total_pos = int(ys.sum())
+    fn = total_pos - tp_cum
+    denom = 2 * tp_cum + fp_cum + fn
+    f1 = np.where(denom > 0, 2 * tp_cum / denom, 0.0)
+    best = int(np.argmax(f1))
+    return float(ss[best]), float(f1[best])
+
+
+def _precision_at_k(y_true, scores, k):
+    order = np.argsort(-scores, kind="stable")[:k]
+    return float(y_true[order].mean()) if len(order) else 0.0
+
+
+def _dominant_content(minute_idxs):
+    """Composant et contenu dominants par minute (sur bgl.logs_full)."""
+    if not minute_idxs:
+        return {}
+    conn = impala_connect()
+    cur = conn.cursor()
+    lst = ",".join(str(int(m)) for m in minute_idxs)
+    cur.execute(
+        "SELECT FLOOR(CAST(`timestamp` AS BIGINT) / 60.0) AS m, "
+        "component, content FROM "
+        f"{LOGS_TABLE} WHERE is_parsed = true "
+        f"AND FLOOR(CAST(`timestamp` AS BIGINT) / 60.0) IN ({lst})"
+    )
+    rows = cur.fetchall()
+    conn.close()
+    df = pd.DataFrame(rows, columns=["m", "component", "content"])
+    out = {}
+    for m, g in df.groupby("m"):
+        comp = g["component"].value_counts()
+        cont = g.groupby(["component", "content"]).size()
+        top_cont = cont.idxmax()
+        out[int(m)] = {
+            "dominant_component": str(comp.idxmax()),
+            "dominant_component_count": int(comp.iloc[0]),
+            "minute_total": int(len(g)),
+            "dominant_content": str(top_cont[1])[:200],
+            "dominant_content_component": str(top_cont[0]),
+            "dominant_content_count": int(cont.iloc[0]),
+        }
+    return out
+
+
+# Composants BGL legitimes (champ component bien forme dans le format
+# "... <node_repeat> RAS <component> <level> <content>"). Les valeurs
+# 'FATAL', 'iar', 'a', '0' sont des desalignements de parsing sur des
+# lignes de continuation ou des lignes "RAS KERNEL FATAL ...".
+VALID_BGL_COMPONENTS = {
+    "APP", "BGLMASTER", "CMCS", "DISCOVERY", "HARDWARE", "KERNEL",
+    "LINKCARD", "MMCS", "MONITOR", "SERV_NET",
+}
+
+
+def _component_audit():
+    """Lignes de logs_full dont le composant n'est pas un composant BGL."""
+    conn = impala_connect()
+    cur = conn.cursor()
+    cur.execute(
+        f"SELECT component, COUNT(*) FROM {LOGS_TABLE} "
+        "WHERE is_parsed = true GROUP BY component "
+        "ORDER BY 2 DESC"
+    )
+    comp_counts = [(str(r[0]), int(r[1])) for r in cur.fetchall()]
+    conn.close()
+    valid = VALID_BGL_COMPONENTS
+    outside = [(c, n) for c, n in comp_counts if c not in valid]
+    n_outside = sum(n for _, n in outside)
+
+    examples = []
+    if outside:
+        conn = impala_connect()
+        cur = conn.cursor()
+        bad = ",".join(
+            "'" + c.replace("'", "''") + "'" for c, _ in outside
+        )
+        cur.execute(
+            f"SELECT log_id, component, content FROM {LOGS_TABLE} "
+            "WHERE is_parsed = true "
+            f"AND component IN ({bad}) LIMIT 5"
+        )
+        examples = [
+            {"log_id": r[0], "component": r[1],
+             "content": (r[2] or "")[:160]}
+            for r in cur.fetchall()
+        ]
+        conn.close()
+    return {
+        "reference_components": sorted(valid),
+        "distinct_components_seen": len(comp_counts),
+        "rows_outside_valid_components": int(n_outside),
+        "outside_components": [
+            {"component": c, "count": n} for c, n in outside
+        ],
+        "examples": examples,
+    }
+
+
 def stage_train():
     from sklearn.ensemble import IsolationForest
     from sklearn.metrics import (
@@ -259,13 +380,18 @@ def stage_train():
         roc_auc_score,
     )
 
-    feat = _load_features()
+    feat_all = _load_features()
+    feat = feat_all[feat_all["total"] > 0].reset_index(drop=True)
+    feat["minute_idx"] = feat["window_start"].map(
+        lambda ts: calendar.timegm(ts.timetuple()) // 60
+    )
     n = len(feat)
     split_idx = int(n * TRAIN_FRACTION)
     train = feat.iloc[:split_idx]
     test = feat.iloc[split_idx:]
     print(
-        f"[train] {n} fenetres — train {len(train)} "
+        f"[train] {len(feat_all)} minutes continues -> "
+        f"{n} minutes actives (total>0) ; train {len(train)} "
         f"({train['window_start'].min()} -> {train['window_start'].max()}), "
         f"test {len(test)} ({test['window_start'].min()} -> "
         f"{test['window_start'].max()})"
@@ -281,14 +407,27 @@ def stage_train():
     model.fit(X_train)
 
     scores_all = -model.score_samples(X_all)  # plus haut = plus anormal
-    preds_all = model.predict(X_all) == -1
+
+    # ---------------- split train / validation / test
+    val_start = int(len(train) * 0.9)
+    val = train.iloc[val_start:]
+    val_idx = np.arange(val_start, len(train))
+    test_idx = np.arange(split_idx, n)
+
+    # seuil sur les 10 % finaux du train (validation temporelle)
+    y_val = val["has_label_event"].to_numpy()
+    s_val = scores_all[val_idx]
+    threshold, val_f1 = _best_f1_threshold(y_val, s_val)
+    print(
+        f"[train] seuil F1-max sur validation : {threshold:.4f} "
+        f"(F1 val = {val_f1:.4f})"
+    )
 
     # ---------------- evaluation sur le test set (verite terrain)
-    test_mask = np.zeros(n, dtype=bool)
-    test_mask[split_idx:] = True
-    y_true = feat["has_label_event"].to_numpy()[test_mask]
-    y_pred = preds_all[test_mask]
-    test_scores = scores_all[test_mask]
+    y_true = feat["has_label_event"].to_numpy()[test_idx]
+    test_scores = scores_all[test_idx]
+    y_pred = test_scores > threshold
+    test_feat = feat.iloc[test_idx]
 
     def prf(y_t, y_p):
         return {
@@ -297,13 +436,33 @@ def stage_train():
             "f1": float(f1_score(y_t, y_p, zero_division=0)),
         }
 
-    metrics = {"isolation_forest": {}}
+    metrics = {
+        "config": {
+            "active_minutes_only": True,
+            "feature_cols": FEATURE_COLS,
+            "threshold_selection": "last 10% of train, max F1",
+            "threshold": threshold,
+            "validation_f1": val_f1,
+            "n_train": int(len(train)),
+            "n_val": int(len(val)),
+            "n_test": int(len(test)),
+            "n_active_minutes": int(n),
+            "n_continuous_minutes": int(len(feat_all)),
+        },
+        "isolation_forest": {},
+    }
     metrics["isolation_forest"].update(prf(y_true, y_pred))
     metrics["isolation_forest"]["roc_auc"] = float(
         roc_auc_score(y_true, test_scores)
     )
     metrics["isolation_forest"]["pr_auc"] = float(
         average_precision_score(y_true, test_scores)
+    )
+    metrics["isolation_forest"]["precision_at_50"] = _precision_at_k(
+        y_true, test_scores, 50
+    )
+    metrics["isolation_forest"]["precision_at_100"] = _precision_at_k(
+        y_true, test_scores, 100
     )
 
     tp = int(((y_pred) & (y_true)).sum())
@@ -315,7 +474,6 @@ def stage_train():
     }
 
     # ---------------- baselines sur le test set
-    test_feat = feat.iloc[split_idx:]
     p99_total = float(train["total"].quantile(0.99))
     baselines = {
         "fatal_ratio_gt_0": test_feat["fatal_part"] > 0,
@@ -328,16 +486,50 @@ def stage_train():
             y_true, mask.to_numpy(dtype=bool)
         )
 
+    # ---------------- mode hybride
+    fatal_pos = (test_feat["fatal_part"] > 0).to_numpy()
+    if_pos = (test_scores > threshold) & ~fatal_pos
+    y_hybrid = fatal_pos | if_pos
+    metrics["hybrid"] = {
+        "rule": "fatal_part > 0 OR (anomaly_score > seuil AND fatal_part = 0)",
+        **prf(y_true, y_hybrid),
+        "alerts_iforest_only": int(if_pos.sum()),
+        "alerts_fatal_only": int((fatal_pos & ~if_pos).sum()),
+    }
+
     # ---------------- evaluation par incident (minutes positives
     # consécutives, écart <= 2 min)
-    test_minutes = (
-        test_feat["window_start"]
-        .map(lambda ts: calendar.timegm(ts.timetuple()) // 60)
-        .to_numpy()
-    )
+    test_minutes = test_feat["minute_idx"].to_numpy()
     metrics["incident_eval"] = _incident_eval(
         test_minutes, y_true, y_pred
     )
+
+    # ---------------- 20 meilleures alertes IF avec fatal_part = 0
+    cand = test_feat[
+        (test_scores > threshold) & (test_feat["fatal_part"] == 0)
+    ].copy()
+    cand["anomaly_score"] = test_scores[
+        (test_scores > threshold) & (test_feat["fatal_part"] == 0)
+    ]
+    top20 = cand.nlargest(20, "anomaly_score")
+    dom = _dominant_content(top20["minute_idx"].tolist())
+    top20_alerts = []
+    for _, r in top20.iterrows():
+        m = int(r["minute_idx"])
+        entry = {
+            "window_start": str(r["window_start"]),
+            "total": int(r["total"]),
+            "error_part": float(r["error_part"]),
+            "n_components": int(r["n_components"]),
+            "anomaly_score": float(r["anomaly_score"]),
+            "has_label_event": bool(r["has_label_event"]),
+        }
+        entry.update(dom.get(m, {}))
+        top20_alerts.append(entry)
+    metrics["top20_if_alerts_no_fatal"] = top20_alerts
+
+    # ---------------- audit des composants
+    metrics["component_audit"] = _component_audit()
 
     # ---------------- analyse de la fenêtre 2005-12-01 16:35
     metrics["window_2005_12_01_16_35"] = _analyze_window(
@@ -348,48 +540,67 @@ def stage_train():
         os.path.join(os.path.dirname(os.path.abspath(__file__)),
                      "metrics.json"), "w", encoding="utf-8"
     ) as f:
-        json.dump(metrics, f, indent=2, ensure_ascii=False)
+        json.dump(metrics, f, indent=2, ensure_ascii=False, default=str)
     print("[train] metriques -> ml/anomaly/metrics.json")
 
-    print("\n=== METRIQUES (test set, verite terrain = label<>'-' present) ===")
+    print("\n=== METRIQUES IF (test, minutes actives, seuil F1-max) ===")
     m = metrics["isolation_forest"]
-    print(f"fenetres test      : {int(test_mask.sum())}")
-    print(f"positifs reels     : {int(y_true.sum())}")
-    print(f"anomalies predites : {int(y_pred.sum())}")
-    print(f"ROC-AUC            : {m['roc_auc']:.4f}")
-    print(f"PR-AUC             : {m['pr_auc']:.4f}")
-    print(f"precision          : {m['precision']:.4f}")
-    print(f"rappel             : {m['recall']:.4f}")
-    print(f"F1                 : {m['f1']:.4f}")
-    cm = confusion_matrix(y_true, y_pred, labels=[False, True])
-    print("matrice confusion  :")
-    print(cm)
+    print(f"seuil               : {threshold:.4f} (F1 val {val_f1:.4f})")
+    print(f"fenetres test       : {int(len(y_true))}")
+    print(f"positifs reels      : {int(y_true.sum())}")
+    print(f"alertes             : {int(y_pred.sum())}")
+    print(f"ROC-AUC             : {m['roc_auc']:.4f}")
+    print(f"PR-AUC              : {m['pr_auc']:.4f}")
+    print(f"precision@50        : {m['precision_at_50']:.4f}")
+    print(f"precision@100       : {m['precision_at_100']:.4f}")
+    print(f"precision           : {m['precision']:.4f}")
+    print(f"rappel              : {m['recall']:.4f}")
+    print(f"F1                  : {m['f1']:.4f}")
+    print("matrice confusion   :")
+    print(confusion_matrix(y_true, y_pred, labels=[False, True]))
     print("\n=== BASELINES ===")
     for name, bm in metrics["baselines"].items():
         if name == "total_p99_train":
-            print(f"p99 total train    : {bm:.0f}")
+            print(f"p99 total train     : {bm:.0f}")
             continue
         print(
             f"{name:22s} P={bm['precision']:.4f} "
             f"R={bm['recall']:.4f} F1={bm['f1']:.4f}"
         )
+    h = metrics["hybrid"]
+    print("\n=== MODE HYBRIDE ===")
+    print(
+        f"P={h['precision']:.4f} R={h['recall']:.4f} F1={h['f1']:.4f} "
+        f"(alertes IF-seules={h['alerts_iforest_only']}, "
+        f"FATAL-seules={h['alerts_fatal_only']})"
+    )
     inc = metrics["incident_eval"]
     print("\n=== EVALUATION PAR INCIDENT ===")
     print(
-        f"incidents reels    : {inc['real_incidents']} "
+        f"incidents reels     : {inc['real_incidents']} "
         f"(detectes: {inc['real_incidents_detected']})"
     )
-    print(f"fausses alertes    : {inc['false_alert_incidents']}")
-    print(f"minutes predites   : {inc['predicted_positive_minutes']}")
+    print(f"fausses alertes     : {inc['false_alert_incidents']}")
+    ca = metrics["component_audit"]
+    print("\n=== AUDIT COMPOSANTS ===")
+    print(
+        f"composants distincts : {ca['distinct_components_seen']}, "
+        f"lignes hors liste BGL : {ca['rows_outside_valid_components']}"
+    )
+    for e in ca["examples"][:5]:
+        print(f"  ex: {e['component']!r} log_id={e['log_id']} "
+              f"{e['content'][:80]!r}")
 
-    # ---------------- ecriture des scores (toutes les fenetres)
+    # ---------------- ecriture des scores (minutes actives uniquement)
     out = feat[
         ["window_start", "window_end", "total", "fatal_part",
          "error_part", "n_components", "delta_total"]
     ].copy()
     out["anomaly_score"] = scores_all
-    out["is_anomaly"] = preds_all
-    out["split"] = np.where(test_mask, "test", "train")
+    out["is_anomaly"] = scores_all > threshold
+    out["split"] = np.where(
+        np.arange(n) >= split_idx, "test", "train"
+    )
     out["has_label_event"] = feat["has_label_event"].to_numpy()
     out.to_parquet(LOCAL_SCORES, index=False)
 
