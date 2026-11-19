@@ -1,0 +1,87 @@
+{
+  "isolation_forest": {
+    "precision": 0.06321171275854055,
+    "recall": 1.0,
+    "f1": 0.11890710382513661,
+    "roc_auc": 0.9970316890542013,
+    "pr_auc": 0.49839331743454984,
+    "confusion_matrix": {
+      "tn": 57536,
+      "fp": 4031,
+      "fn": 0,
+      "tp": 272
+    }
+  },
+  "baselines": {
+    "total_p99_train": 390.0,
+    "fatal_ratio_gt_0": {
+      "precision": 0.6932989690721649,
+      "recall": 0.9889705882352942,
+      "f1": 0.8151515151515152
+    },
+    "error_ratio_gt_0.5": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    "total_gt_p99_train": {
+      "precision": 0.11940298507462686,
+      "recall": 0.058823529411764705,
+      "f1": 0.07881773399014778
+    }
+  },
+  "incident_eval": {
+    "real_incidents": 129,
+    "real_incidents_detected": 129,
+    "incident_recall": 1.0,
+    "false_alert_incidents": 1019,
+    "predicted_positive_minutes": 4303,
+    "gap_minutes": 2
+  },
+  "window_2005_12_01_16_35": {
+    "minute_idx": 18890915,
+    "labeled_lines": 0,
+    "distinct_labels": 0,
+    "top_components": [
+      {
+        "component": "KERNEL",
+        "count": 8560
+      },
+      {
+        "component": "0",
+        "count": 2
+      },
+      {
+        "component": "a",
+        "count": 2
+      }
+    ],
+    "top_contents": [
+      {
+        "component": "KERNEL",
+        "content": "0 microseconds spent in the rbs signal handler during 0 calls. 0 microseconds was the maximum time for a single instance of a correctable ddr.",
+        "count": 4246
+      },
+      {
+        "component": "KERNEL",
+        "content": "10722 total interrupts. 0 critical input interrupts. 0 microseconds total spent on critical input interrupts, 0 microseconds max time in a critical input interrupt.",
+        "count": 210
+      },
+      {
+        "component": "KERNEL",
+        "content": "10728 total interrupts. 0 critical input interrupts. 0 microseconds total spent on critical input interrupts, 0 microseconds max time in a critical input interrupt.",
+        "count": 177
+      },
+      {
+        "component": "KERNEL",
+        "content": "10730 total interrupts. 0 critical input interrupts. 0 microseconds total spent on critical input interrupts, 0 microseconds max time in a critical input interrupt.",
+        "count": 149
+      },
+      {
+        "component": "KERNEL",
+        "content": "10668 total interrupts. 0 critical input interrupts. 0 microseconds total spent on critical input interrupts, 0 microseconds max time in a critical input interrupt.",
+        "count": 144
+      }
+    ]
+  }
+}

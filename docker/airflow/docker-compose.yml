@@ -133,6 +133,7 @@ services:
       - ./conf:/opt/airflow/hadoop-conf:ro
       - airflow-home-data:/opt/airflow/airflow-home
       - ../../spark-processing/target/scala-2.12/bgl-spark-processing_2.12-1.0.0.jar:/opt/airflow/spark-apps/bgl-spark-processing.jar:ro
+      - ../../ml:/opt/airflow/ml:ro
     expose:
       - "38040"
       - "38041"
