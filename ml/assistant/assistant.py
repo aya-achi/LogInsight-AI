@@ -55,16 +55,27 @@ ALLOWED_BARE = {t.split(".", 1)[1] for t in ALLOWED_TABLES}
 
 TABLE_DESCRIPTIONS = {
     "bgl.logs_full_partitioned":
-        "Logs BGL complets (4 747 963 lignes) partitionnes par pdate "
-        "(date evennement YYYY.MM.DD). Colonnes : log_id, raw_log, "
-        "kafka_timestamp, is_parsed, label, timestamp (epoch), date, "
-        "node, time, node_repeat, type, component, level, content. "
-        "label<>'-' indique un evenement etiquete BGL.",
+        "Logs BGL partitionnes par pdate (date evennement YYYY.MM.DD). "
+        "TROIS NIVEAUX DE COMPTAGE a distinguer : "
+        "(1) lignes brutes = COUNT(*) = 4 747 963 (toutes les lignes) ; "
+        "(2) lignes parsees = WHERE is_parsed = 4 713 493 — denomminateur "
+        "par defaut pour toute part ou tout pourcentage sur les niveaux, "
+        "composants ou labels ; "
+        "(3) lignes agregees dans bgl.log_windows = 4 713 485 (la derniere "
+        "fenetre est encore ouverte, 8 lignes manquent) — a utiliser pour "
+        "les series temporelles, PAS pour les totaux exacts. "
+        "Colonnes : log_id, raw_log, kafka_timestamp, is_parsed, label, "
+        "timestamp (epoch), date, node, time, node_repeat, type, "
+        "component, level, content. label<>'-' indique un evenement "
+        "etiquete BGL.",
     "bgl.log_windows":
         "Agregation streaming par fenetre d'1 minute (heure "
         "d'evenement) x level x component : window_start, window_end, "
-        "level, component, count. Utiliser pour les volumes et "
-        "tendances temporelles.",
+        "level, component, count. Total = 4 713 485 lignes (8 lignes "
+        "manquantes, derniere fenetre ouverte). A utiliser pour les "
+        "volumes et tendances temporelles, PAS pour les totaux exacts "
+        "ni les parts/percentages (preferez les lignes parsees de "
+        "logs_full_partitioned : is_parsed = 4 713 493).",
     "bgl.anomaly_scores":
         "Scores IsolationForest par minute active : window_start, "
         "window_end, total, fatal_part, error_part, n_components, "
@@ -77,7 +88,8 @@ TABLE_DESCRIPTIONS = {
     "bgl.template_clusters":
         "Appartenance des templates aux clusters/familles : "
         "template_id, cluster_id (KMeans, 145), family_id (25), "
-        "family_label, top_terms.",
+        "family_label (termes), family_name et family_description "
+        "(nom et description generes par LLM), top_terms.",
 }
 
 
@@ -294,7 +306,8 @@ def _fetch_cluster_cards():
     cur.execute(
         "SELECT tc.template_id, lt.template, lt.component, lt.cnt, "
         "lt.labeled_cnt, lt.top_label, tc.cluster_id, tc.family_id, "
-        "tc.family_label, tc.top_terms "
+        "tc.family_label, tc.family_name, tc.family_description, "
+        "tc.top_terms "
         "FROM bgl.template_clusters tc "
         "JOIN bgl.log_templates lt ON tc.template_id = lt.template_id"
     )
@@ -302,7 +315,8 @@ def _fetch_cluster_cards():
     conn.close()
     cards = []
     fam_agg = {}
-    for (tid, tpl, comp, cnt, lc, tl, cid, fid, flab, tterms) in rows:
+    for (tid, tpl, comp, cnt, lc, tl, cid, fid, flab, fname, fdesc,
+         tterms) in rows:
         cards.append({
             "id": f"tpl:{tid}",
             "kind": "template",
@@ -310,17 +324,19 @@ def _fetch_cluster_cards():
                 f"Template {tid} : « {tpl} » | composant {comp} | "
                 f"{cnt} lignes | {lc} lignes étiquetées | "
                 f"label principal {tl} | cluster {cid} "
-                f"({tterms}) | famille {fid} ({flab})"
+                f"({tterms}) | famille {fid} «{flab}» "
+                f"nommée «{fname}» : {fdesc}"
             ),
         })
-        fam_agg.setdefault((fid, flab), []).append(cnt)
-    for (fid, flab), cnts in fam_agg.items():
+        fam_agg.setdefault(
+            (fid, flab, fname, fdesc), []).append(cnt)
+    for (fid, flab, fname, fdesc), cnts in fam_agg.items():
         cards.append({
             "id": f"fam:{fid}",
             "kind": "family",
             "text": (
-                f"Famille {fid} « {flab} » : {len(cnts)} templates, "
-                f"{sum(cnts)} lignes cumulées"
+                f"Famille {fid} « {fname} » ({flab}) : {fdesc} | "
+                f"{len(cnts)} templates, {sum(cnts)} lignes cumulées"
             ),
         })
     return cards
@@ -492,6 +508,12 @@ Regles STRICTES :
 detail ligne par ligne bgl.logs_full_partitioned (filtrer par pdate \
 si possible) ; pour les anomalies bgl.anomaly_scores ; pour les \
 templates bgl.log_templates et bgl.template_clusters.
+- DENOMBREMENT : distinguer toujours (a) lignes brutes COUNT(*) = \
+4 747 963, (b) lignes parsees WHERE is_parsed = 4 713 493 — \
+denominateur par defaut pour parts et pourcentages sur niveaux, \
+composants, labels — et (c) lignes agregees log_windows = \
+4 713 485, reservees aux series temporelles. Si la question est \
+ambigue, precise dans ta reponse le denominateur utilise.
 - timestamp est un epoch (secondes) et un mot RESERVE : toujours \
 l'ecrire entre backticks `timestamp`. Pour filtrer une minute, \
 FLOOR(CAST(`timestamp` AS BIGINT)/60) = <minute_idx>.
@@ -511,7 +533,9 @@ STRUCTURE OBLIGATOIRE de ta reponse :
 2. Eventuellement une courte precision.
 3. En derniere ligne : « Requete : » suivie de la requete SQL en ligne.
 INTERDIT : recopier la requete SQL sans donner la reponse, ou repondre \
-uniquement par la requete."""
+uniquement par la requete. Pour une part ou un pourcentage, precise \
+le denominateur utilise (lignes parsees is_parsed = 4 713 493 par \
+defaut ; lignes brutes = 4 747 963 ; fenetres = 4 713 485)."""
 
 
 def ask(question):

@@ -10,6 +10,7 @@ Pour chaque question :
 """
 
 import json
+import numbers
 import os
 import re
 import sys
@@ -37,7 +38,7 @@ def nums_of(row):
     groups = []
     for v in row:
         variants = set()
-        if isinstance(v, (int, float)) and not isinstance(v, bool):
+        if isinstance(v, numbers.Number) and not isinstance(v, bool):
             f = float(v)
             variants.update([f"{f:.10g}", f"{f:.6f}", f"{f:.4f}"])
             if f == int(f):
@@ -45,6 +46,10 @@ def nums_of(row):
         elif isinstance(v, str) and re.fullmatch(r"[\d.]+", v):
             variants.add(v)
         normed = {_norm(x) for x in variants if len(_norm(x)) >= 2}
+        # les entiers courts (ex. family_id=4) sont gardes tels quels
+        if isinstance(v, numbers.Number) and not isinstance(v, bool) \
+                and float(v) == int(float(v)):
+            normed.add(str(int(float(v))))
         if normed:
             groups.append(normed)
     return groups

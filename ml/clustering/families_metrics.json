@@ -35,7 +35,9 @@
       "total_cnt": 1780694,
       "labeled_cnt": 0,
       "family_label": "core, generated, files, for",
-      "labeled_share": 0.0
+      "labeled_share": 0.0,
+      "family_name": "Génération de fichiers core",
+      "family_description": "Ces logs indiquent la création et la gestion des fichiers core ainsi que la configuration du cœur du processeur."
     },
     {
       "family_id": 11,
@@ -43,7 +45,9 @@
       "total_cnt": 596801,
       "labeled_cnt": 0,
       "family_label": "enable, exceptions, alignment, floating",
-      "labeled_share": 0.0
+      "labeled_share": 0.0,
+      "family_name": "Exceptions d'alignement flottant",
+      "family_description": "Ces journaux signalent l'activation ou la désactivation d'exceptions d'alignement et d'opérations en virgule flottante ainsi que l'activation d'interruptions et d'états d'attente associés."
     },
     {
       "family_id": 21,
@@ -51,7 +55,9 @@
       "total_cnt": 467950,
       "labeled_cnt": 0,
       "family_label": "dear, correctable, iar, lr",
-      "labeled_share": 0.0
+      "labeled_share": 0.0,
+      "family_name": "Erreurs correctables et alignement",
+      "family_description": "Rapporte les erreurs correctables détectées, les exceptions d'alignement d'entier et les valeurs des registres IAR et LR."
     },
     {
       "family_id": 6,
@@ -59,7 +65,9 @@
       "total_cnt": 328944,
       "labeled_cnt": 3027,
       "family_label": "file, map, ciod, node",
-      "labeled_share": 0.009202174230264117
+      "labeled_share": 0.009202174230264117,
+      "family_name": "Gestion fichiers nœuds",
+      "family_description": "Ces logs signalent les problèmes de création, d’accès et de validation des fichiers de cartographie des nœuds du système."
     },
     {
       "family_id": 4,
@@ -67,7 +75,9 @@
       "total_cnt": 325113,
       "labeled_cnt": 216242,
       "family_label": "interrupt, program, tlb, data",
-      "labeled_share": 0.6651287398535278
+      "labeled_share": 0.6651287398535278,
+      "family_name": "Interruptions de programme et TLB",
+      "family_description": "Rapporte les interruptions générées par les programmes, les erreurs de TLB et les problèmes de stockage ou de manipulation de données."
     },
     {
       "family_id": 15,
@@ -75,7 +85,9 @@
       "total_cnt": 317106,
       "labeled_cnt": 27339,
       "family_label": "max, rts, kernel, interrupts",
-      "labeled_share": 0.086214073527464
+      "labeled_share": 0.086214073527464,
+      "family_name": "Interruptions RTS et DDR",
+      "family_description": "Ces logs détaillent les temps d’exécution, les comptes et les causes d’arrêt liés aux interruptions critiques, aux gestionnaires RTS/kernel et aux erreurs de mémoire DDR."
     },
     {
       "family_id": 3,
@@ -83,7 +95,9 @@
       "total_cnt": 166130,
       "labeled_cnt": 66174,
       "family_label": "is, not, message, packet",
-      "labeled_share": 0.3983266116896406
+      "labeled_share": 0.3983266116896406,
+      "family_name": "État du nœud et communication",
+      "family_description": "Ces logs signalent les succès ou les erreurs de lecture/écriture de messages, l’état fonctionnel des cartes de nœuds ainsi que les alertes et problèmes liés aux communications réseau et aux débogueurs."
     },
     {
       "family_id": 20,
@@ -91,7 +105,9 @@
       "total_cnt": 129432,
       "labeled_cnt": 75,
       "family_label": "parity, error, cache, manager",
-      "labeled_share": 0.0005794548488781754
+      "labeled_share": 0.0005794548488781754,
+      "family_name": "Erreurs de parité du cache",
+      "family_description": "Ces logs signalent les erreurs de parité détectées ou corrigées dans les caches d’instructions et de données, ainsi que les incidents liés au gestionnaire de mémoire et aux liens matériels."
     },
     {
       "family_id": 22,
@@ -99,7 +115,9 @@
       "total_cnt": 121818,
       "labeled_cnt": 0,
       "family_label": "address, instruction, data, capture",
-      "labeled_share": 0.0
+      "labeled_share": 0.0,
+      "family_name": "Accès instruction et données",
+      "family_description": "Ces logs rapportent les adresses d’instructions, de données et les événements de capture associés."
     },
     {
       "family_id": 7,
@@ -107,7 +125,9 @@
       "total_cnt": 117230,
       "labeled_cnt": 0,
       "family_label": "dcr, detected, corrected, and",
-      "labeled_share": 0.0
+      "labeled_share": 0.0,
+      "family_name": "Erreurs DDR détectées et corrigées",
+      "family_description": "Rapporte les détections et corrections d’erreurs DDR ainsi que les incidents de ré‑synchronisation et d’erreurs sur les réseaux torus et arbre."
     },
     {
       "family_id": 18,
@@ -115,7 +135,9 @@
       "total_cnt": 115234,
       "labeled_cnt": 0,
       "family_label": "invalid, loading, or, image",
-      "labeled_share": 0.0
+      "labeled_share": 0.0,
+      "family_name": "Erreur de chargement d'image",
+      "family_description": "Ces logs signalent des échecs lors du chargement d'une image de programme, souvent à cause d'un fichier manquant ou de permissions insuffisantes."
     },
     {
       "family_id": 12,
@@ -123,7 +145,9 @@
       "total_cnt": 83157,
       "labeled_cnt": 226,
       "family_label": "machine, register, state, check",
-      "labeled_share": 0.0027177507606094497
+      "labeled_share": 0.0027177507606094497,
+      "family_name": "Contrôle machine et registres",
+      "family_description": "Ces logs rapportent les vérifications matérielles, les états et les registres liés aux erreurs de machine ainsi qu’aux opérations en virgule flottante."
     },
     {
       "family_id": 8,
@@ -131,7 +155,9 @@
       "total_cnt": 56538,
       "labeled_cnt": 32553,
       "family_label": "failed, training, got, wanted",
-      "labeled_share": 0.575772047118752
+      "labeled_share": 0.575772047118752,
+      "family_name": "Échecs d'accès et de montage",
+      "family_description": "Ces logs signalent des échecs lors du montage de systèmes de fichiers, des connexions, des changements de répertoire et des entraînements de liens, souvent avec des messages d'erreur tels que « failed », « Permission denied », ou des incohérences « wanted/got »."
     },
     {
       "family_id": 1,
@@ -139,7 +165,9 @@
       "total_cnt": 53541,
       "labeled_cnt": 0,
       "family_label": "vpd, processor, nodecard, ecid",
-      "labeled_share": 0.0
+      "labeled_share": 0.0,
+      "family_name": "Vérifications VPD et cartes processeur",
+      "family_description": "Rapporte les contrôles, la présence et l’état du VPD ainsi que les informations d’identification (ECID) des cartes node et processeur."
     },
     {
       "family_id": 16,
@@ -147,7 +175,9 @@
       "total_cnt": 15475,
       "labeled_cnt": 4,
       "family_label": "ff, status, chip, ip",
-      "labeled_share": 0.00025848142164781906
+      "labeled_share": 0.00025848142164781906,
+      "family_name": "État et insertion des puces Ido",
+      "family_description": "Ces logs signalent les changements d’état et les ajouts de puces Ido dans la base, en précisant le type, l’adresse IP, le timestamp et le nouveau statut."
     },
     {
       "family_id": 2,
@@ -155,7 +185,9 @@
       "total_cnt": 9074,
       "labeled_cnt": 0,
       "family_label": "by, on, done, this",
-      "labeled_share": 0.0
+      "labeled_share": 0.0,
+      "family_name": "Exceptions et actions système",
+      "family_description": "Ces logs rapportent les exceptions d'exécution (division par zéro, débordement, etc.) ainsi que les étapes de services réalisées sur les composants (préparation, fin d'action, rafraîchissements)."
     },
     {
       "family_id": 10,
@@ -163,7 +195,9 @@
       "total_cnt": 7655,
       "labeled_cnt": 1,
       "family_label": "java, lang, caught, reply",
-      "labeled_share": 0.00013063357282821686
+      "labeled_share": 0.00013063357282821686,
+      "family_name": "Exceptions Java d'initialisation",
+      "family_description": "Ces logs signalent des erreurs Java survenant lors de l'initialisation des nœuds ou des cartes et des problèmes de communication réseau."
     },
     {
       "family_id": 5,
@@ -171,7 +205,9 @@
       "total_cnt": 5214,
       "labeled_cnt": 1742,
       "family_label": "fpr, round, minus, plus",
-      "labeled_share": 0.33410049865746066
+      "labeled_share": 0.33410049865746066,
+      "family_name": "Alertes microchargeur et câblage",
+      "family_description": "Ces logs signalent des assertions du microloader, des problèmes de câblage ou de connexion JTAG, ainsi que des erreurs liées aux registres flottants (fpr, round, minus, plus) et aux modules DDR."
     },
     {
       "family_id": 24,
@@ -179,7 +215,9 @@
       "total_cnt": 4771,
       "labeled_cnt": 0,
       "family_label": "purpose, registers, special, general",
-      "labeled_share": 0.0
+      "labeled_share": 0.0,
+      "family_name": "Registres de processeur",
+      "family_description": "Logs détaillant l'état et l'utilisation des registres généraux et spéciaux du processeur BlueGene/L."
     },
     {
       "family_id": 0,
@@ -187,7 +225,9 @@
       "total_cnt": 4025,
       "labeled_cnt": 0,
       "family_label": "summary, of, size, out",
-      "labeled_share": 0.0
+      "labeled_share": 0.0,
+      "family_name": "Résumé d’état système",
+      "family_description": "Rapporte des résumés généraux sur la mémoire, le cache et les unités de commande, incluant tailles, statistiques et événements de timeout."
     },
     {
       "family_id": 9,
@@ -195,7 +235,9 @@
       "total_cnt": 3831,
       "labeled_cnt": 94,
       "family_label": "as, action, service, part",
-      "labeled_share": 0.02453667449752023
+      "labeled_share": 0.02453667449752023,
+      "family_name": "Gestion du service et des pièces",
+      "family_description": "Rapporte les préparations, arrêts et redémarrages de services ainsi que les actions effectuées sur les composants matériels (parties, cartes, nœuds)."
     },
     {
       "family_id": 13,
@@ -203,7 +245,9 @@
       "total_cnt": 2942,
       "labeled_cnt": 758,
       "family_label": "to, consider, replacing, rank",
-      "labeled_share": 0.2576478585995921
+      "labeled_share": 0.2576478585995921,
+      "family_name": "Erreurs DDR et remplacement matériel",
+      "family_description": "Ces logs signalent des erreurs de mémoire DDR, de redirection de rangs, des seuils d’erreur dépassés et recommandent le remplacement du composant concerné."
     },
     {
       "family_id": 17,
@@ -211,7 +255,9 @@
       "total_cnt": 367,
       "labeled_cnt": 0,
       "family_label": "been, has, started, bglmaster",
-      "labeled_share": 0.0
+      "labeled_share": 0.0,
+      "family_name": "Démarrage services BGL",
+      "family_description": "Ces logs signalent le lancement des principaux composants BGL (idoproxydb, mmcs_db_server, BGLMaster) ainsi que les paramètres de configuration associés."
     },
     {
       "family_id": 19,
@@ -219,7 +265,9 @@
       "total_cnt": 226,
       "labeled_cnt": 225,
       "family_label": "mailboxmonitor, lib_ido_error, servicemailboxes, socket",
-      "labeled_share": 0.995575221238938
+      "labeled_share": 0.995575221238938,
+      "family_name": "Erreurs de socket et I/O",
+      "family_description": "Ces logs signalent des échecs de communication entre les services de messagerie et les sockets, incluant des fermetures inattendues, des dépassements de délai et des pertes de connexion sur les nœuds."
     },
     {
       "family_id": 23,
@@ -227,7 +275,9 @@
       "total_cnt": 225,
       "labeled_cnt": 0,
       "family_label": "target, ido, ffffffff, jtagid",
-      "labeled_share": 0.0
+      "labeled_share": 0.0,
+      "family_name": "Erreurs JTAG",
+      "family_description": "Logs indiquant des erreurs ou diagnostics liés à l'identifiant JTAG sur les cibles."
     }
   ]
 }

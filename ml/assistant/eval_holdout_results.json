@@ -1,0 +1,636 @@
+{
+  "n_questions": 15,
+  "reps": 3,
+  "exact_per_rep": [
+    14,
+    13,
+    14
+  ],
+  "mean_exact_accuracy": 0.9111,
+  "questions_exact_3of3": 13,
+  "unverified_answers": 0,
+  "note": "re-score apres correction de la comparaison (dates a tires, ids entiers courts) ; reponses LLM strictement identiques, aucun rappel",
+  "questions": [
+    {
+      "id": "h01_volume_2005_07_09",
+      "question": "Quel volume de logs a ete enregistre le 9 juillet 2005 ?",
+      "expected_sql": "SELECT COUNT(*) AS n FROM bgl.logs_full_partitioned WHERE pdate = '2005.07.09'",
+      "expected_first_row": [
+        "381708"
+      ],
+      "reps": [
+        {
+          "rep": 1,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 20.65,
+          "sql": "SELECT COUNT(*) AS log_volume FROM bgl.logs_full_partitioned WHERE pdate = '2005.07.09' LIMIT 200",
+          "answer": "Le volume de logs enregistré le 9 juillet 2005 est de **381 708** lignes.  \nCela correspond au nombre total d’enregistrements dans la table bgl.logs_full_partitioned pour cette date.  \nRequete : SELECT COUNT(*) AS log_volume FROM bgl.logs_full_partitioned WHERE pdate = '2005.07.09' LIMIT 200",
+          "exact_rescored": true
+        },
+        {
+          "rep": 2,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 2.77,
+          "sql": "SELECT COUNT(*) AS log_volume FROM bgl.logs_full_partitioned WHERE pdate = '2005.07.09' LIMIT 1",
+          "answer": "Le volume de logs enregistré le 9 juillet 2005 est de **381 708**.  \nIl s’agit du nombre d’enregistrements dans la table bgl.logs_full_partitioned pour cette date.  \nRequete : SELECT COUNT(*) AS log_volume FROM bgl.logs_full_partitioned WHERE pdate = '2005.07.09' LIMIT 1",
+          "exact_rescored": true
+        },
+        {
+          "rep": 3,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 3.5,
+          "sql": "SELECT COUNT(*) AS log_volume FROM bgl.logs_full_partitioned WHERE pdate = '2005.07.09' LIMIT 200",
+          "answer": "Le volume de logs enregistré le 9 juillet 2005 est de **381 708** entrées.  \nIl s’agit du nombre total de lignes dans la table bgl.logs_full_partitioned pour cette date.  \nRequete : SELECT COUNT(*) AS log_volume FROM bgl.logs_full_partitioned WHERE pdate = '2005.07.09' LIMIT 200",
+          "exact_rescored": true
+        }
+      ],
+      "exact_reps": 3,
+      "exact_3of3": true,
+      "exact_reps_rescored": 3,
+      "exact_3of3_rescored": true
+    },
+    {
+      "id": "h02_warning_total",
+      "question": "Combien de lignes de niveau WARNING au total dans les fenetres ?",
+      "expected_sql": "SELECT SUM(count) AS n FROM bgl.log_windows WHERE level = 'WARNING'",
+      "expected_first_row": [
+        "23357"
+      ],
+      "reps": [
+        {
+          "rep": 1,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 6.55,
+          "sql": "SELECT SUM(count) AS total_warning FROM bgl.log_windows WHERE level = 'WARNING' LIMIT 200",
+          "answer": "Il y a **23357** lignes de niveau WARNING au total dans les fenêtres.  \nCes lignes proviennent de la table bgl.log_windows.  \nRequete : SELECT SUM(count) AS total_warning FROM bgl.log_windows WHERE level = 'WARNING' LIMIT 200",
+          "exact_rescored": true
+        },
+        {
+          "rep": 2,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 9.46,
+          "sql": "SELECT SUM(count) AS total_warning FROM bgl.log_windows WHERE level = 'WARNING' LIMIT 1",
+          "answer": "Il y a **23357** lignes de niveau WARNING au total dans les fenêtres.  \nCette somme correspond à l’agrégation de toutes les entrées de niveau WARNING dans la table bgl.log_windows.  \nRequete : SELECT SUM(count) AS total_warning FROM bgl.log_windows WHERE level = 'WARNING' LIMIT 1",
+          "exact_rescored": true
+        },
+        {
+          "rep": 3,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 7.24,
+          "sql": "SELECT SUM(`count`) AS total_warning FROM bgl.log_windows WHERE level = 'WARNING' LIMIT 200",
+          "answer": "Il y a **23 357** lignes de niveau WARNING au total dans les fenêtres.  \nCette valeur correspond à la somme des champs `count` pour le niveau WARNING dans la table `bgl.log_windows`.  \nRequete : SELECT SUM(`count`) AS total_warning FROM bgl.log_windows WHERE level = 'WARNING' LIMIT 200",
+          "exact_rescored": true
+        }
+      ],
+      "exact_reps": 3,
+      "exact_3of3": true,
+      "exact_reps_rescored": 3,
+      "exact_3of3_rescored": true
+    },
+    {
+      "id": "h03_second_node",
+      "question": "Quel est le deuxieme noeud le plus actif en nombre de lignes ?",
+      "expected_sql": "SELECT node, COUNT(*) AS n FROM bgl.logs_full_partitioned GROUP BY node ORDER BY n DESC LIMIT 1 OFFSET 1",
+      "expected_first_row": [
+        "NULL",
+        "89296"
+      ],
+      "reps": [
+        {
+          "rep": 1,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 13.02,
+          "sql": "SELECT node, cnt FROM (SELECT node, COUNT(*) AS cnt, ROW_NUMBER() OVER (ORDER BY COUNT(*) DESC) AS rn FROM bgl.logs_full_partitioned GROUP BY node) AS t WHERE rn = 2 LIMIT 200",
+          "answer": "Le deuxième nœud le plus actif est **NULL** avec **89 296** lignes.  \nCette valeur indique que les enregistrements sans identifiant de nœud sont très nombreux.  \nRequete : SELECT node, cnt FROM (SELECT node, COUNT(*) AS cnt, ROW_NUMBER() OVER (ORDER BY COUNT(*) DESC) AS rn FROM bgl.logs_full_partitioned GROUP BY node) AS t WHERE rn = 2 LIMIT 200",
+          "exact_rescored": true
+        },
+        {
+          "rep": 2,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 17.13,
+          "sql": "SELECT node, cnt FROM (SELECT node, COUNT(*) AS cnt, ROW_NUMBER() OVER (ORDER BY COUNT(*) DESC) AS rn FROM bgl.logs_full_partitioned GROUP BY node) AS t WHERE rn = 2 LIMIT 200",
+          "answer": "Le deuxième nœud le plus actif est **NULL** avec **89 296** lignes.  \nCela indique qu’une grande partie des enregistrements n’est associée à aucun identifiant de nœud.  \nRequete : SELECT node, cnt FROM (SELECT node, COUNT(*) AS cnt, ROW_NUMBER() OVER (ORDER BY COUNT(*) DESC) AS rn FROM bgl.logs_full_partitioned GROUP BY node) AS t WHERE rn = 2 LIMIT 200",
+          "exact_rescored": true
+        },
+        {
+          "rep": 3,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 15.04,
+          "sql": "SELECT node, cnt FROM (SELECT node, COUNT(*) AS cnt, ROW_NUMBER() OVER (ORDER BY COUNT(*) DESC) AS rn FROM bgl.logs_full_partitioned GROUP BY node) AS t WHERE rn = 2 LIMIT 200",
+          "answer": "Le deuxième nœud le plus actif est **NULL** avec **89 296** lignes.  \nCela indique que les enregistrements sans valeur de nœud constituent le second rang d’activité.  \nRequete : SELECT node, cnt FROM (SELECT node, COUNT(*) AS cnt, ROW_NUMBER() OVER (ORDER BY COUNT(*) DESC) AS rn FROM bgl.logs_full_partitioned GROUP BY node) AS t WHERE rn = 2 LIMIT 200",
+          "exact_rescored": true
+        }
+      ],
+      "exact_reps": 3,
+      "exact_3of3": true,
+      "exact_reps_rescored": 3,
+      "exact_3of3_rescored": true
+    },
+    {
+      "id": "h04_kernel_2005_12_01",
+      "question": "Combien de lignes du composant KERNEL le 1er decembre 2005 ?",
+      "expected_sql": "SELECT COUNT(*) AS n FROM bgl.logs_full_partitioned WHERE pdate = '2005.12.01' AND component = 'KERNEL'",
+      "expected_first_row": [
+        "270529"
+      ],
+      "reps": [
+        {
+          "rep": 1,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 2.91,
+          "sql": "SELECT COUNT(*) AS kernel_lines FROM bgl.logs_full_partitioned WHERE pdate = '2005.12.01' AND component = 'KERNEL' LIMIT 200",
+          "answer": "Il y avait **270 529** lignes du composant KERNEL le 1 er décembre 2005.  \nCe chiffre provient du comptage des enregistrements dans la table bgl.logs_full_partitioned pour cette date et ce composant.  \nRequete : SELECT COUNT(*) AS kernel_lines FROM bgl.logs_full_partitioned WHERE pdate = '2005.12.01' AND component = 'KERNEL' LIMIT 200",
+          "exact_rescored": true
+        },
+        {
+          "rep": 2,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 3.1,
+          "sql": "SELECT COUNT(*) AS kernel_lines FROM bgl.logs_full_partitioned WHERE pdate = '2005.12.01' AND component = 'KERNEL' LIMIT 200",
+          "answer": "Il y avait **270 529** lignes du composant KERNEL le 1 er décembre 2005.  \nCe chiffre provient du comptage des enregistrements dans la table bgl.logs_full_partitioned pour cette date et ce composant.  \nRequete : SELECT COUNT(*) AS kernel_lines FROM bgl.logs_full_partitioned WHERE pdate = '2005.12.01' AND component = 'KERNEL' LIMIT 200",
+          "exact_rescored": true
+        },
+        {
+          "rep": 3,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 31.4,
+          "sql": "SELECT COUNT(*) AS kernel_lines FROM bgl.logs_full_partitioned WHERE pdate = '2005.12.01' AND component = 'KERNEL' LIMIT 200",
+          "answer": "270 529 lignes du composant KERNEL le 1er décembre 2005.  \nCes lignes proviennent de la table `bgl.logs_full_partitioned`.  \nRequete : SELECT COUNT(*) AS kernel_lines FROM bgl.logs_full_partitioned WHERE pdate = '2005.12.01' AND component = 'KERNEL' LIMIT 200",
+          "exact_rescored": true
+        }
+      ],
+      "exact_reps": 3,
+      "exact_3of3": true,
+      "exact_reps_rescored": 3,
+      "exact_3of3_rescored": true
+    },
+    {
+      "id": "h05_top_train_anomaly",
+      "question": "Quelle minute du jeu d'entrainement a le plus haut score d'anomalie ?",
+      "expected_sql": "SELECT window_start, anomaly_score FROM bgl.anomaly_scores WHERE split = 'train' ORDER BY anomaly_score DESC LIMIT 1",
+      "expected_first_row": [
+        "2005-09-20 19:09:00",
+        "0.7811881786403659"
+      ],
+      "reps": [
+        {
+          "rep": 1,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 31.91,
+          "sql": "SELECT window_start, anomaly_score FROM bgl.anomaly_scores WHERE split = 'train' ORDER BY anomaly_score DESC LIMIT 1",
+          "answer": "La minute du jeu d’entraînement avec le plus haut score d’anomalie est le **2005‑09‑20 19:09:00**, score **0.7811881786403659**.  \nC’est le score le plus élevé parmi toutes les minutes de l’entraînement.  \nRequete : SELECT window_start, anomaly_score FROM bgl.anomaly_scores WHERE split = 'train' ORDER BY anomaly_score DESC LIMIT 1",
+          "exact_rescored": true
+        },
+        {
+          "rep": 2,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 32.35,
+          "sql": "SELECT window_start, anomaly_score FROM bgl.anomaly_scores WHERE split = 'train' ORDER BY anomaly_score DESC LIMIT 1",
+          "answer": "La minute du jeu d’entraînement avec le plus haut score d’anomalie est le **2005‑09‑20 19:09:00**, score **0.7811881786403659**.  \nC’est le score le plus élevé parmi toutes les minutes de l’entraînement.  \nRequete : SELECT window_start, anomaly_score FROM bgl.anomaly_scores WHERE split = 'train' ORDER BY anomaly_score DESC LIMIT 1",
+          "exact_rescored": true
+        },
+        {
+          "rep": 3,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 31.85,
+          "sql": "SELECT window_start, anomaly_score FROM bgl.anomaly_scores WHERE split = 'train' ORDER BY anomaly_score DESC LIMIT 1",
+          "answer": "La minute du jeu d’entraînement avec le plus haut score d’anomalie est le **2005‑09‑20 19:09:00**, score **0.7811881786403659**.  \nC’est le score le plus élevé parmi toutes les minutes de l’entraînement.  \nRequete : SELECT window_start, anomaly_score FROM bgl.anomaly_scores WHERE split = 'train' ORDER BY anomaly_score DESC LIMIT 1",
+          "exact_rescored": true
+        }
+      ],
+      "exact_reps": 3,
+      "exact_3of3": true,
+      "exact_reps_rescored": 3,
+      "exact_3of3_rescored": true
+    },
+    {
+      "id": "h06_active_windows_total",
+      "question": "Combien de fenetres actives au total sont presentes dans anomaly_scores ?",
+      "expected_sql": "SELECT COUNT(*) AS n FROM bgl.anomaly_scores",
+      "expected_first_row": [
+        "27665"
+      ],
+      "reps": [
+        {
+          "rep": 1,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 58.69,
+          "sql": "SELECT COUNT(*) AS active_windows FROM bgl.anomaly_scores LIMIT 200",
+          "answer": "La base contient 27 665 fenêtres actives dans anomaly_scores.  \nCette valeur provient de la requête COUNT(*).  \nRequete : SELECT COUNT(*) AS active_windows FROM bgl.anomaly_scores LIMIT 200",
+          "exact_rescored": true
+        },
+        {
+          "rep": 2,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 31.55,
+          "sql": "SELECT COUNT(*) AS active_windows FROM bgl.anomaly_scores LIMIT 200",
+          "answer": "27665 fenêtres actives sont présentes dans la table anomaly_scores.  \nIl s'agit du nombre total de lignes dans la table.  \nRequete : SELECT COUNT(*) AS active_windows FROM bgl.anomaly_scores LIMIT 200",
+          "exact_rescored": true
+        },
+        {
+          "rep": 3,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 32.13,
+          "sql": "SELECT COUNT(*) AS active_windows FROM bgl.anomaly_scores LIMIT 200",
+          "answer": "27665 fenêtres actives sont présentes dans la table anomaly_scores.  \nIl s'agit du nombre total de lignes dans la table.  \nRequete : SELECT COUNT(*) AS active_windows FROM bgl.anomaly_scores LIMIT 200",
+          "exact_rescored": true
+        }
+      ],
+      "exact_reps": 3,
+      "exact_3of3": true,
+      "exact_reps_rescored": 3,
+      "exact_3of3_rescored": true
+    },
+    {
+      "id": "h07_family_generating_core",
+      "question": "Dans quelle famille de templates se trouve le template 'generating core' ?",
+      "expected_sql": "SELECT tc.family_id, tc.family_label FROM bgl.template_clusters tc JOIN bgl.log_templates lt ON tc.template_id = lt.template_id WHERE lt.template LIKE '%generating core%' LIMIT 1",
+      "expected_first_row": [
+        "14",
+        "core, generated, files, for"
+      ],
+      "reps": [
+        {
+          "rep": 1,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 34.8,
+          "sql": "SELECT tc.family_id, tc.family_label FROM bgl.log_templates AS lt JOIN bgl.template_clusters AS tc ON lt.template_id = tc.template_id WHERE lt.template LIKE '%generating core%' LIMIT 200",
+          "answer": "Le template « generating core » se trouve dans la famille 14, intitulée « core, generated, files, for ».  \nCette famille regroupe 17 templates et 1 780 694 lignes cumulées.  \nRequete : SELECT tc.family_id, tc.family_label FROM bgl.log_templates AS lt JOIN bgl.template_clusters AS tc ON lt.template_id = tc.template_id WHERE lt.template LIKE '%generating core%' LIMIT 200",
+          "exact_rescored": true
+        },
+        {
+          "rep": 2,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 32.17,
+          "sql": "SELECT tc.family_id, tc.family_label FROM bgl.log_templates AS lt JOIN bgl.template_clusters AS tc ON lt.template_id = tc.template_id WHERE lt.template LIKE '%generating core%' LIMIT 200",
+          "answer": "Le template « generating core » se trouve dans la famille 14, intitulée « core, generated, files, for ».  \nCette famille regroupe 17 templates et 1 780 694 lignes cumulées.  \nRequete : SELECT tc.family_id, tc.family_label FROM bgl.log_templates AS lt JOIN bgl.template_clusters AS tc ON lt.template_id = tc.template_id WHERE lt.template LIKE '%generating core%' LIMIT 200",
+          "exact_rescored": true
+        },
+        {
+          "rep": 3,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 32.37,
+          "sql": "SELECT t.template_id, tc.family_id, tc.family_label FROM bgl.log_templates AS t JOIN bgl.template_clusters AS tc ON t.template_id = tc.template_id WHERE t.template LIKE '%generating core%' LIMIT 200",
+          "answer": "Le template « generating core » appartient à la famille 14, intitulée « core, generated, files, for ».  \nCette famille contient 17 templates et 1 780 694 lignes cumulées.  \nRequete : SELECT t.template_id, tc.family_id, tc.family_label FROM bgl.log_templates AS t JOIN bgl.template_clusters AS tc ON t.template_id = tc.template_id WHERE t.template LIKE '%generating core%' LIMIT 200",
+          "exact_rescored": true
+        }
+      ],
+      "exact_reps": 3,
+      "exact_3of3": true,
+      "exact_reps_rescored": 3,
+      "exact_3of3_rescored": true
+    },
+    {
+      "id": "h08_n_clusters",
+      "question": "Combien de clusters KMeans distincts ont ete identifies ?",
+      "expected_sql": "SELECT COUNT(DISTINCT cluster_id) AS n FROM bgl.template_clusters",
+      "expected_first_row": [
+        "145"
+      ],
+      "reps": [
+        {
+          "rep": 1,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 32.77,
+          "sql": "SELECT COUNT(DISTINCT cluster_id) AS distinct_clusters FROM bgl.template_clusters LIMIT 200",
+          "answer": "145 clusters distincts ont été identifiés.  \nCette valeur provient du comptage des identifiants de cluster dans la table bgl.template_clusters.  \nRequete : SELECT COUNT(DISTINCT cluster_id) AS distinct_clusters FROM bgl.template_clusters LIMIT 200",
+          "exact_rescored": true
+        },
+        {
+          "rep": 2,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 33.26,
+          "sql": "SELECT COUNT(DISTINCT cluster_id) AS distinct_clusters FROM bgl.template_clusters LIMIT 200",
+          "answer": "145 clusters distincts ont été identifiés.  \nCette valeur provient du comptage des identifiants de cluster dans la table bgl.template_clusters.  \nRequete : SELECT COUNT(DISTINCT cluster_id) AS distinct_clusters FROM bgl.template_clusters LIMIT 200",
+          "exact_rescored": true
+        },
+        {
+          "rep": 3,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 32.86,
+          "sql": "SELECT COUNT(DISTINCT cluster_id) AS distinct_clusters FROM bgl.template_clusters LIMIT 200",
+          "answer": "145 clusters distincts ont été identifiés.  \nCette valeur provient du comptage des identifiants de cluster dans la table `bgl.template_clusters`.  \nRequete : SELECT COUNT(DISTINCT cluster_id) AS distinct_clusters FROM bgl.template_clusters LIMIT 200",
+          "exact_rescored": true
+        }
+      ],
+      "exact_reps": 3,
+      "exact_3of3": true,
+      "exact_reps_rescored": 3,
+      "exact_3of3_rescored": true
+    },
+    {
+      "id": "h09_fatal_share",
+      "question": "Quelle part des lignes est de niveau FATAL (en pourcentage) ?",
+      "expected_sql": "SELECT SUM(CASE WHEN level='FATAL' THEN count ELSE 0 END)*100.0/SUM(count) AS pct FROM bgl.log_windows",
+      "expected_first_row": [
+        "18.132019089909059"
+      ],
+      "reps": [
+        {
+          "rep": 1,
+          "exact": false,
+          "verified": true,
+          "elapsed_s": 24.43,
+          "sql": "SELECT 100.0 * SUM(CASE WHEN `level` = 'FATAL' THEN 1 ELSE 0 END) / COUNT(*) AS fatal_percentage FROM bgl.logs_full_partitioned LIMIT 1",
+          "answer": "La part des lignes de niveau FATAL est de **18.000519380627018 %**.  \nC’est environ 18 % de l’ensemble des enregistrements.  \nRequete : SELECT 100.0 * SUM(CASE WHEN `level` = 'FATAL' THEN 1 ELSE 0 END) / COUNT(*) AS fatal_percentage FROM bgl.logs_full_partitioned LIMIT 1",
+          "exact_rescored": false
+        },
+        {
+          "rep": 2,
+          "exact": false,
+          "verified": true,
+          "elapsed_s": 38.58,
+          "sql": "SELECT SUM(CASE WHEN level = 'FATAL' THEN 1 ELSE 0 END) AS fatal_count, COUNT(*) AS total_count, 100.0 * SUM(CASE WHEN level = 'FATAL' THEN 1 ELSE 0 END) / COUNT(*) AS fatal_percentage FROM bgl.logs_full_partitioned LIMIT 1",
+          "answer": "18,000519 % des lignes sont de niveau FATAL.  \nSur un total de 4 747 963 lignes, 854 658 sont de niveau FATAL.  \nRequete : SELECT SUM(CASE WHEN level = 'FATAL' THEN 1 ELSE 0 END) AS fatal_count, COUNT(*) AS total_count, 100.0 * SUM(CASE WHEN level = 'FATAL' THEN 1 ELSE 0 END) / COUNT(*) AS fatal_percentage FROM bgl.logs_full_partitioned LIMIT 1",
+          "exact_rescored": false
+        },
+        {
+          "rep": 3,
+          "exact": false,
+          "verified": true,
+          "elapsed_s": 51.32,
+          "sql": "SELECT 100.0 * SUM(CASE WHEN level = 'FATAL' THEN 1 ELSE 0 END) / COUNT(*) AS fatal_percentage FROM bgl.logs_full_partitioned LIMIT 200",
+          "answer": "La part des lignes de niveau FATAL est de **18.000519380627018 %**.  \nRequête : `SELECT 100.0 * SUM(CASE WHEN level = 'FATAL' THEN 1 ELSE 0 END) / COUNT(*) AS fatal_percentage FROM bgl.logs_full_partitioned LIMIT 200`",
+          "exact_rescored": false
+        }
+      ],
+      "exact_reps": 0,
+      "exact_3of3": false,
+      "exact_reps_rescored": 0,
+      "exact_3of3_rescored": false
+    },
+    {
+      "id": "h10_top_component",
+      "question": "Quel composant represente le plus de lignes au total ?",
+      "expected_sql": "SELECT component, SUM(count) AS n FROM bgl.log_windows GROUP BY component ORDER BY n DESC LIMIT 1",
+      "expected_first_row": [
+        "KERNEL",
+        "4290173"
+      ],
+      "reps": [
+        {
+          "rep": 1,
+          "exact": false,
+          "verified": true,
+          "elapsed_s": 38.88,
+          "sql": "SELECT component, COUNT(*) AS total_lines FROM bgl.logs_full_partitioned GROUP BY component ORDER BY total_lines DESC LIMIT 1",
+          "answer": "Le composant **KERNEL** représente le plus de lignes, avec **4 290 181** lignes au total.  \nCeci est confirmé par la requête SQL fournie.  \nRequete : SELECT component, COUNT(*) AS total_lines FROM bgl.logs_full_partitioned GROUP BY component ORDER BY total_lines DESC LIMIT 1",
+          "exact_rescored": true
+        },
+        {
+          "rep": 2,
+          "exact": false,
+          "verified": true,
+          "elapsed_s": 37.71,
+          "sql": "SELECT component, COUNT(*) AS total_lines FROM bgl.logs_full_partitioned GROUP BY component ORDER BY total_lines DESC LIMIT 1",
+          "answer": "Le composant **KERNEL** représente le plus de lignes, avec **4 290 181** lignes au total.  \nCeci est confirmé par la requête SQL fournie.  \nRequete : SELECT component, COUNT(*) AS total_lines FROM bgl.logs_full_partitioned GROUP BY component ORDER BY total_lines DESC LIMIT 1",
+          "exact_rescored": true
+        },
+        {
+          "rep": 3,
+          "exact": false,
+          "verified": true,
+          "elapsed_s": 36.0,
+          "sql": "SELECT component, COUNT(*) AS total_lines FROM bgl.logs_full_partitioned GROUP BY component ORDER BY total_lines DESC LIMIT 1",
+          "answer": "Le composant **KERNEL** représente le plus de lignes, avec **4 290 181** lignes au total.  \nCeci est confirmé par la requête SQL fournie.  \nRequete : SELECT component, COUNT(*) AS total_lines FROM bgl.logs_full_partitioned GROUP BY component ORDER BY total_lines DESC LIMIT 1",
+          "exact_rescored": true
+        }
+      ],
+      "exact_reps": 0,
+      "exact_3of3": false,
+      "exact_reps_rescored": 3,
+      "exact_3of3_rescored": true
+    },
+    {
+      "id": "h11_top_fatal_date",
+      "question": "Quelle date contient le plus de lignes FATAL ?",
+      "expected_sql": "SELECT pdate, COUNT(*) AS n FROM bgl.logs_full_partitioned WHERE level = 'FATAL' GROUP BY pdate ORDER BY n DESC LIMIT 1",
+      "expected_first_row": [
+        "2005.06.14",
+        "344398"
+      ],
+      "reps": [
+        {
+          "rep": 1,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 40.7,
+          "sql": "SELECT `date`, COUNT(*) AS fatal_count FROM bgl.logs_full_partitioned WHERE `level` = 'FATAL' GROUP BY `date` ORDER BY fatal_count DESC LIMIT 1",
+          "answer": "La date 2005.06.14 contient 344 398 lignes FATAL.  \nC’est la valeur maximale observée dans la table.  \nRequete : SELECT `date`, COUNT(*) AS fatal_count FROM bgl.logs_full_partitioned WHERE `level` = 'FATAL' GROUP BY `date` ORDER BY fatal_count DESC LIMIT 1",
+          "exact_rescored": true
+        },
+        {
+          "rep": 2,
+          "exact": false,
+          "verified": true,
+          "elapsed_s": 89.46,
+          "sql": "SELECT `date`, COUNT(*) AS fatal_count FROM bgl.logs_full_partitioned WHERE level = 'FATAL' GROUP BY `date` ORDER BY fatal_count DESC LIMIT 1",
+          "answer": "La date 2005‑06‑14 possède le plus grand nombre de lignes FATAL, soit **344 398** occurrences.  \nCette valeur provient du comptage des logs de niveau FATAL agrégé par date.  \nRequete : SELECT `date`, COUNT(*) AS fatal_count FROM bgl.logs_full_partitioned WHERE level = 'FATAL' GROUP BY `date` ORDER BY fatal_count DESC LIMIT 1",
+          "exact_rescored": true
+        },
+        {
+          "rep": 3,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 37.1,
+          "sql": "SELECT `date`, COUNT(*) AS fatal_count FROM bgl.logs_full_partitioned WHERE `level` = 'FATAL' GROUP BY `date` ORDER BY fatal_count DESC LIMIT 1",
+          "answer": "La date 2005.06.14 contient 344 398 lignes FATAL.  \nC’est la valeur maximale observée dans la table.  \nRequete : SELECT `date`, COUNT(*) AS fatal_count FROM bgl.logs_full_partitioned WHERE `level` = 'FATAL' GROUP BY `date` ORDER BY fatal_count DESC LIMIT 1",
+          "exact_rescored": true
+        }
+      ],
+      "exact_reps": 2,
+      "exact_3of3": false,
+      "exact_reps_rescored": 3,
+      "exact_3of3_rescored": true
+    },
+    {
+      "id": "h12_family_tlb",
+      "question": "Le template 'data TLB error interrupt' appartient a quelle famille ?",
+      "expected_sql": "SELECT tc.family_id, tc.family_label FROM bgl.template_clusters tc JOIN bgl.log_templates lt ON tc.template_id = lt.template_id WHERE lt.template LIKE '%data TLB error interrupt%' LIMIT 1",
+      "expected_first_row": [
+        "4",
+        "interrupt, program, tlb, data"
+      ],
+      "reps": [
+        {
+          "rep": 1,
+          "exact": false,
+          "verified": true,
+          "elapsed_s": 31.71,
+          "sql": "SELECT tc.family_id, tc.family_label FROM bgl.template_clusters AS tc JOIN bgl.log_templates AS lt ON tc.template_id = lt.template_id WHERE lt.template = 'data TLB error interrupt' LIMIT 200",
+          "answer": "Le template « data TLB error interrupt » appartient à la famille 4, intitulée « interrupt, program, tlb, data ».  \nCette famille regroupe 15 templates et compte 325 113 lignes cumulées.  \nRequete : SELECT tc.family_id, tc.family_label FROM bgl.template_clusters AS tc JOIN bgl.log_templates AS lt ON tc.template_id = lt.template_id WHERE lt.template = 'data TLB error interrupt' LIMIT 200",
+          "exact_rescored": true
+        },
+        {
+          "rep": 2,
+          "exact": false,
+          "verified": true,
+          "elapsed_s": 33.7,
+          "sql": "SELECT t.template_id, tc.family_id, tc.family_label FROM bgl.log_templates AS t JOIN bgl.template_clusters AS tc ON t.template_id = tc.template_id WHERE t.template = 'data TLB error interrupt' LIMIT 200",
+          "answer": "Le template appartient à la famille 4 (“interrupt, program, tlb, data”).  \nCette famille regroupe 15 templates et 325 113 lignes cumulées.  \nRequete : SELECT t.template_id, tc.family_id, tc.family_label FROM bgl.log_templates AS t JOIN bgl.template_clusters AS tc ON t.template_id = tc.template_id WHERE t.template = 'data TLB error interrupt' LIMIT 200",
+          "exact_rescored": true
+        },
+        {
+          "rep": 3,
+          "exact": false,
+          "verified": true,
+          "elapsed_s": 31.22,
+          "sql": "SELECT tc.family_id, tc.family_label FROM bgl.template_clusters AS tc JOIN bgl.log_templates AS lt ON tc.template_id = lt.template_id WHERE lt.template = 'data TLB error interrupt' LIMIT 200",
+          "answer": "Le template « data TLB error interrupt » appartient à la famille 4, intitulée « interrupt, program, tlb, data ».  \nCette famille regroupe 15 templates et compte 325 113 lignes cumulées.  \nRequete : SELECT tc.family_id, tc.family_label FROM bgl.template_clusters AS tc JOIN bgl.log_templates AS lt ON tc.template_id = lt.template_id WHERE lt.template = 'data TLB error interrupt' LIMIT 200",
+          "exact_rescored": true
+        }
+      ],
+      "exact_reps": 0,
+      "exact_3of3": false,
+      "exact_reps_rescored": 3,
+      "exact_3of3_rescored": true
+    },
+    {
+      "id": "h13_labeled_windows_all",
+      "question": "Combien de fenetres actives contiennent au moins un evenement avec label sur toute la periode ?",
+      "expected_sql": "SELECT COUNT(*) AS n FROM bgl.anomaly_scores WHERE has_label_event",
+      "expected_first_row": [
+        "1837"
+      ],
+      "reps": [
+        {
+          "rep": 1,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 1180.67,
+          "sql": "SELECT COUNT(*) AS windows_with_label FROM bgl.anomaly_scores WHERE has_label_event = TRUE LIMIT 200",
+          "answer": "Il y a **1837 fenêtres actives** contenant au moins un événement avec label sur toute la période.  \nCette valeur provient du comptage des enregistrements où `has_label_event` est vrai.  \nRequete : SELECT COUNT(*) AS windows_with_label FROM bgl.anomaly_scores WHERE has_label_event = TRUE LIMIT 200",
+          "exact_rescored": true
+        },
+        {
+          "rep": 2,
+          "exact": false,
+          "verified": true,
+          "elapsed_s": 20.23,
+          "sql": "SELECT COUNT(DISTINCT lw.window_start) AS active_windows_with_label\nFROM bgl.logs_full_partitioned lf\nJOIN bgl.log_windows lw\n  ON lw.window_start = from_unixtime(FLOOR(CAST(lf.`timestamp` AS BIGINT) / 60) * 60)\nWHERE lf.label <> '-'",
+          "answer": "Requete refusee ou en echec : erreur SQL : Query a747d7ae3767e6af:b7790e3e00000000 failed:\nAnalysisException: No matching function with signature: from_unixtime(DOUBLE).\n\n.",
+          "exact_rescored": false
+        },
+        {
+          "rep": 3,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 17.81,
+          "sql": "SELECT COUNT(*) AS windows_with_label FROM bgl.anomaly_scores WHERE has_label_event = TRUE LIMIT 200",
+          "answer": "Il y a **1837 fenêtres actives** contenant au moins un événement avec label sur toute la période.  \nCette valeur provient du comptage des enregistrements où `has_label_event` est vrai.  \nRequete : SELECT COUNT(*) AS windows_with_label FROM bgl.anomaly_scores WHERE has_label_event = TRUE LIMIT 200",
+          "exact_rescored": true
+        }
+      ],
+      "exact_reps": 2,
+      "exact_3of3": false,
+      "exact_reps_rescored": 2,
+      "exact_3of3_rescored": false
+    },
+    {
+      "id": "h14_score_1635",
+      "question": "Quel est le anomaly_score de la minute 2005-12-01 16:35 ?",
+      "expected_sql": "SELECT anomaly_score FROM bgl.anomaly_scores WHERE window_start = '2005-12-01 16:35:00'",
+      "expected_first_row": [
+        "0.7450346318659434"
+      ],
+      "reps": [
+        {
+          "rep": 1,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 32.31,
+          "sql": "SELECT anomaly_score FROM bgl.anomaly_scores WHERE window_start = '2005-12-01 16:35:00' LIMIT 1",
+          "answer": "L'anomaly_score de la minute 2005‑12‑01 16:35 est de 0.7450346318659434.  \nCe score correspond à l’alerte IF sans FATAL indiquée dans les documents.  \nRequete : SELECT anomaly_score FROM bgl.anomaly_scores WHERE window_start = '2005-12-01 16:35:00' LIMIT 1",
+          "exact_rescored": true
+        },
+        {
+          "rep": 2,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 31.81,
+          "sql": "SELECT anomaly_score FROM bgl.anomaly_scores WHERE window_start = '2005-12-01 16:35:00' LIMIT 1",
+          "answer": "L'anomaly_score de la minute 2005‑12‑01 16:35 est 0.7450346318659434.  \nCe score provient de la table bgl.anomaly_scores.  \nRequete : SELECT anomaly_score FROM bgl.anomaly_scores WHERE window_start = '2005-12-01 16:35:00' LIMIT 1",
+          "exact_rescored": true
+        },
+        {
+          "rep": 3,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 31.43,
+          "sql": "SELECT anomaly_score FROM bgl.anomaly_scores WHERE window_start = '2005-12-01 16:35:00' LIMIT 1",
+          "answer": "L'anomaly_score de la minute 2005‑12‑01 16:35 est 0.7450346318659434.  \nCe score provient de la table bgl.anomaly_scores.  \nRequete : SELECT anomaly_score FROM bgl.anomaly_scores WHERE window_start = '2005-12-01 16:35:00' LIMIT 1",
+          "exact_rescored": true
+        }
+      ],
+      "exact_reps": 3,
+      "exact_3of3": true,
+      "exact_reps_rescored": 3,
+      "exact_3of3_rescored": true
+    },
+    {
+      "id": "h15_kern_labels",
+      "question": "Combien de lignes ont un label commencant par KERN ?",
+      "expected_sql": "SELECT COUNT(*) AS n FROM bgl.logs_full_partitioned WHERE label LIKE 'KERN%'",
+      "expected_first_row": [
+        "284344"
+      ],
+      "reps": [
+        {
+          "rep": 1,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 34.95,
+          "sql": "SELECT COUNT(*) AS count_kern_labels FROM bgl.logs_full_partitioned WHERE label LIKE 'KERN%' LIMIT 200",
+          "answer": "284 344 lignes ont un label commençant par « KERN ».  \nCes lignes proviennent de la table `bgl.logs_full_partitioned`.  \nRequete : SELECT COUNT(*) AS count_kern_labels FROM bgl.logs_full_partitioned WHERE label LIKE 'KERN%' LIMIT 200",
+          "exact_rescored": true
+        },
+        {
+          "rep": 2,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 35.49,
+          "sql": "SELECT COUNT(*) AS count_kern_labels FROM bgl.logs_full_partitioned WHERE label LIKE 'KERN%' LIMIT 200",
+          "answer": "284 344 lignes ont un label commençant par « KERN ».  \nCes lignes proviennent de la table `bgl.logs_full_partitioned`.  \nRequete : SELECT COUNT(*) AS count_kern_labels FROM bgl.logs_full_partitioned WHERE label LIKE 'KERN%' LIMIT 200",
+          "exact_rescored": true
+        },
+        {
+          "rep": 3,
+          "exact": true,
+          "verified": true,
+          "elapsed_s": 35.96,
+          "sql": "SELECT COUNT(*) AS count_kern_labels FROM bgl.logs_full_partitioned WHERE label LIKE 'KERN%' LIMIT 200",
+          "answer": "284 344 lignes ont un label commençant par « KERN ».  \nCes lignes proviennent de la table `bgl.logs_full_partitioned`.  \nRequete : SELECT COUNT(*) AS count_kern_labels FROM bgl.logs_full_partitioned WHERE label LIKE 'KERN%' LIMIT 200",
+          "exact_rescored": true
+        }
+      ],
+      "exact_reps": 3,
+      "exact_3of3": true,
+      "exact_reps_rescored": 3,
+      "exact_3of3_rescored": true
+    }
+  ]
+}

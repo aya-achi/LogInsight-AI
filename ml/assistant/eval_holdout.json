@@ -1,0 +1,77 @@
+[
+  {
+    "id": "h01_volume_2005_07_09",
+    "question": "Quel volume de logs a ete enregistre le 9 juillet 2005 ?",
+    "expected_sql": "SELECT COUNT(*) AS n FROM bgl.logs_full_partitioned WHERE pdate = '2005.07.09'"
+  },
+  {
+    "id": "h02_warning_total",
+    "question": "Combien de lignes de niveau WARNING au total dans les fenetres ?",
+    "expected_sql": "SELECT SUM(count) AS n FROM bgl.log_windows WHERE level = 'WARNING'"
+  },
+  {
+    "id": "h03_second_node",
+    "question": "Quel est le deuxieme noeud le plus actif en nombre de lignes ?",
+    "expected_sql": "SELECT node, COUNT(*) AS n FROM bgl.logs_full_partitioned GROUP BY node ORDER BY n DESC LIMIT 1 OFFSET 1"
+  },
+  {
+    "id": "h04_kernel_2005_12_01",
+    "question": "Combien de lignes du composant KERNEL le 1er decembre 2005 ?",
+    "expected_sql": "SELECT COUNT(*) AS n FROM bgl.logs_full_partitioned WHERE pdate = '2005.12.01' AND component = 'KERNEL'"
+  },
+  {
+    "id": "h05_top_train_anomaly",
+    "question": "Quelle minute du jeu d'entrainement a le plus haut score d'anomalie ?",
+    "expected_sql": "SELECT window_start, anomaly_score FROM bgl.anomaly_scores WHERE split = 'train' ORDER BY anomaly_score DESC LIMIT 1"
+  },
+  {
+    "id": "h06_active_windows_total",
+    "question": "Combien de fenetres actives au total sont presentes dans anomaly_scores ?",
+    "expected_sql": "SELECT COUNT(*) AS n FROM bgl.anomaly_scores"
+  },
+  {
+    "id": "h07_family_generating_core",
+    "question": "Dans quelle famille de templates se trouve le template 'generating core' ?",
+    "expected_sql": "SELECT tc.family_id, tc.family_label FROM bgl.template_clusters tc JOIN bgl.log_templates lt ON tc.template_id = lt.template_id WHERE lt.template LIKE '%generating core%' LIMIT 1"
+  },
+  {
+    "id": "h08_n_clusters",
+    "question": "Combien de clusters KMeans distincts ont ete identifies ?",
+    "expected_sql": "SELECT COUNT(DISTINCT cluster_id) AS n FROM bgl.template_clusters"
+  },
+  {
+    "id": "h09_fatal_share",
+    "question": "Quelle part des lignes est de niveau FATAL (en pourcentage) ?",
+    "expected_sql": "SELECT SUM(CASE WHEN level='FATAL' THEN count ELSE 0 END)*100.0/SUM(count) AS pct FROM bgl.log_windows"
+  },
+  {
+    "id": "h10_top_component",
+    "question": "Quel composant represente le plus de lignes au total ?",
+    "expected_sql": "SELECT component, COUNT(*) AS n FROM bgl.logs_full_partitioned WHERE is_parsed GROUP BY component ORDER BY n DESC LIMIT 1"
+  },
+  {
+    "id": "h11_top_fatal_date",
+    "question": "Quelle date contient le plus de lignes FATAL ?",
+    "expected_sql": "SELECT pdate, COUNT(*) AS n FROM bgl.logs_full_partitioned WHERE level = 'FATAL' GROUP BY pdate ORDER BY n DESC LIMIT 1"
+  },
+  {
+    "id": "h12_family_tlb",
+    "question": "Le template 'data TLB error interrupt' appartient a quelle famille ?",
+    "expected_sql": "SELECT tc.family_id, tc.family_label FROM bgl.template_clusters tc JOIN bgl.log_templates lt ON tc.template_id = lt.template_id WHERE lt.template LIKE '%data TLB error interrupt%' LIMIT 1"
+  },
+  {
+    "id": "h13_labeled_windows_all",
+    "question": "Combien de fenetres actives contiennent au moins un evenement avec label sur toute la periode ?",
+    "expected_sql": "SELECT COUNT(*) AS n FROM bgl.anomaly_scores WHERE has_label_event"
+  },
+  {
+    "id": "h14_score_1635",
+    "question": "Quel est le anomaly_score de la minute 2005-12-01 16:35 ?",
+    "expected_sql": "SELECT anomaly_score FROM bgl.anomaly_scores WHERE window_start = '2005-12-01 16:35:00'"
+  },
+  {
+    "id": "h15_kern_labels",
+    "question": "Combien de lignes ont un label commencant par KERN ?",
+    "expected_sql": "SELECT COUNT(*) AS n FROM bgl.logs_full_partitioned WHERE label LIKE 'KERN%'"
+  }
+]
