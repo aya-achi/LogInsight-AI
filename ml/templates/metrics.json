@@ -1,0 +1,92 @@
+{
+  "sim_th": 0.45,
+  "depth": 4,
+  "pre_masking": "dates/hex/node/ip/path/num",
+  "lines_processed": 4713493,
+  "drain_unmatched": 0,
+  "n_drain_templates": 493,
+  "n_regex_templates": 3253,
+  "templates_for_99pct": 120,
+  "top20_drain": [
+    {
+      "template": "generating core. <NUM>",
+      "cnt": 1706751
+    },
+    {
+      "template": "iar <*> dear <*>",
+      "cnt": 442966
+    },
+    {
+      "template": "<NUM> double-hummer alignment exceptions",
+      "cnt": 295764
+    },
+    {
+      "template": "<NUM> floating point alignment exceptions",
+      "cnt": 267725
+    },
+    {
+      "template": "CE sym <NUM> , at <NUM> x <*> , mask <NUM> x <*>",
+      "cnt": 201206
+    },
+    {
+      "template": "data TLB error interrupt",
+      "cnt": 152734
+    },
+    {
+      "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a single instance of a correctable ddr.",
+      "cnt": 135092
+    },
+    {
+      "template": "<NUM> total interrupts. <NUM> critical input interrupts. <NUM> microseconds total spent on critical input interrupts, <NUM> microseconds max time in a critical input interrupt.",
+      "cnt": 135092
+    },
+    {
+      "template": "instruction cache parity error corrected",
+      "cnt": 105924
+    },
+    {
+      "template": "idoproxydb hit ASSERT condition: ASSERT expression= <NUM> Source file=idotransportmgr.cpp Source line= <NUM> Function=int IdoTransportMgr::SendPacket(IdoUdpMgr*, BglCtlPavTrace*)",
+      "cnt": 84168
+    },
+    {
+      "template": "data storage interrupt",
+      "cnt": 63493
+    },
+    {
+      "template": "program interrupt: <*> <*> <NUM>",
+      "cnt": 57874
+    },
+    {
+      "template": "instruction address: <NUM> x <*>",
+      "cnt": 51227
+    },
+    {
+      "template": "<NUM> ddr <*> detected and corrected on rank <NUM> , symbol <NUM> <*> <*> <*>",
+      "cnt": 44375
+    },
+    {
+      "template": "ciod: Received signal <NUM> , code= <NUM> , errno= <NUM> , address= <NUM> x <*>",
+      "cnt": 39457
+    },
+    {
+      "template": "ciod: generated <NUM> core files for program <PATH>",
+      "cnt": 38602
+    },
+    {
+      "template": "Lustre mount FAILED : bglio <NUM> : <*> <*> <*>",
+      "cnt": 31531
+    },
+    {
+      "template": "ciod: Error reading message prefix on CioStream socket to <IP> : <NUM> , <*> <*> <*> <*>",
+      "cnt": 28802
+    },
+    {
+      "template": "total of <NUM> ddr error(s) detected and corrected",
+      "cnt": 28485
+    },
+    {
+      "template": "machine <*> <*> <NUM>",
+      "cnt": 24611
+    }
+  ]
+}

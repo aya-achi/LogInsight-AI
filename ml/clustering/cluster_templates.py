@@ -36,7 +36,7 @@ from train_iforest import (  # noqa: E402
 sys.path.insert(
     0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "templates")
 )
-from extract_templates import _PATTERNS  # noqa: E402
+from drain_templates import mask_text  # noqa: E402
 
 TEMPLATES_TABLE = "bgl.log_templates"
 CLUSTERS_TABLE = "bgl.template_clusters"
@@ -54,7 +54,8 @@ ANOMALY_METRICS = os.path.join(
     "..", "anomaly", "metrics.json",
 )
 
-K_RANGE = list(range(10, 61, 5))
+K_STEP = 5
+K_MAX_ABS = 150
 SILHOUETTE_SAMPLE = 20000
 N_INIT = 5
 RANDOM_STATE = 42
@@ -62,17 +63,11 @@ TOP_TERMS = 8
 
 _JOKER_RE = re.compile(r"<[^>]+>")
 _TOKEN_RE = re.compile(r"[a-z0-9_]+")
-_MASK_RES = [
-    (re.compile(p), tok) for p, tok in _PATTERNS
-]
 
 
 def mask_content(text):
-    """Replique Python du masquage Impala ( memes motifs, meme ordre)."""
-    e = str(text)
-    for rx, tok in _MASK_RES:
-        e = rx.sub(f" {tok} ", e)
-    return re.sub(r" +", " ", e).strip()
+    """Masquage identique a drain_templates.mask_text."""
+    return mask_text(str(text))
 
 
 def tokenize(template):
@@ -102,16 +97,18 @@ def fetch_templates():
 def refresh_templates_table():
     conn = impala_connect()
     cur = conn.cursor()
-    cur.execute(f"REFRESH {TEMPLATES_TABLE}")
-    while cur.has_result_set:
-        cur.fetchall()
+    cur.execute(f"REFRESH {TEMPLATES_TABLE}")  # DDL : pas de fetch
     conn.close()
 
 
 def stage_cluster():
-    from sklearn.cluster import KMeans
+    from sklearn.cluster import AgglomerativeClustering, KMeans
+    from sklearn.decomposition import TruncatedSVD
     from sklearn.feature_extraction.text import TfidfVectorizer
-    from sklearn.metrics import silhouette_score
+    from sklearn.metrics import (
+        normalized_mutual_info_score,
+        silhouette_score,
+    )
 
     t0 = time.time()
     refresh_templates_table()
@@ -126,16 +123,21 @@ def stage_cluster():
         f"({time.time() - t0:.0f}s)"
     )
 
+    n_templates = len(df)
+    k_max = int(min(K_MAX_ABS, max(10, n_templates // 3)))
+    k_range = list(range(10, k_max + 1, K_STEP))
+    print(f"[cluster] k testes : {k_range[0]}..{k_range[-1]}")
+
     # ---------- selection de k par silhouette (echantillon)
     rng = np.random.RandomState(RANDOM_STATE)
     sample_idx = (
-        rng.choice(len(docs), size=min(SILHOUETTE_SAMPLE, len(docs)),
+        rng.choice(n_templates, size=min(SILHOUETTE_SAMPLE, n_templates),
                    replace=False)
-        if len(docs) > SILHOUETTE_SAMPLE else np.arange(len(docs))
+        if n_templates > SILHOUETTE_SAMPLE else np.arange(n_templates)
     )
     Xs = X[sample_idx]
     sil_scores = {}
-    for k in K_RANGE:
+    for k in k_range:
         km = KMeans(n_clusters=k, n_init=N_INIT, random_state=RANDOM_STATE)
         lab = km.fit_predict(Xs)
         sil = silhouette_score(Xs, lab, sample_size=min(20000, len(lab)))
@@ -143,26 +145,37 @@ def stage_cluster():
         print(f"[cluster] k={k} silhouette={sil:.4f}")
     best_k = max(sil_scores, key=sil_scores.get)
     best_sil = sil_scores[best_k]
-    print(f"[cluster] k retenu = {best_k} (silhouette {best_sil:.4f})")
-
-    # ---------- fit final sur toutes les donnees
-    km = KMeans(
-        n_clusters=best_k, n_init=10, random_state=RANDOM_STATE
+    bound_hit = best_k == k_range[-1]
+    print(
+        f"[cluster] k retenu = {best_k} (silhouette {best_sil:.4f})"
+        + (" — BORNE HAUTE ATTEINTE" if bound_hit else "")
     )
+
+    # ---------- fit final KMeans sur toutes les donnees
+    km = KMeans(n_clusters=best_k, n_init=10, random_state=RANDOM_STATE)
     labels = km.fit_predict(X)
-    print(f"[cluster] fit final en {time.time() - t0:.0f}s")
+    method = "kmeans"
+    print(f"[cluster] fit KMeans en {time.time() - t0:.0f}s")
+
+    # ---------- si la silhouette monte encore : essai agglomeratif cosinus
+    agglo_info = None
+    if bound_hit:
+        agglo_info = _try_agglomerative(
+            X, best_k, Xs, sil_scores, t0
+        )
+        if agglo_info and agglo_info["silhouette"] > best_sil:
+            labels = agglo_info["labels"]
+            method = "agglomerative_cosine"
+            best_sil = agglo_info["silhouette"]
+            print(
+                f"[cluster] agglomeratif retenu "
+                f"(silhouette {best_sil:.4f})"
+            )
 
     # ---------- stats par cluster
-    terms = np.array(vec.get_feature_names_out())
     df["cluster_id"] = labels
-
-    # top termes par cluster (moyenne tfidf)
-    top_terms_per_cluster = {}
-    order = np.argsort(km.cluster_centers_.mean(axis=1))[::-1]
-    for c in range(best_k):
-        centroid = km.cluster_centers_[c]
-        top = terms[np.argsort(centroid)[-TOP_TERMS:][::-1]]
-        top_terms_per_cluster[c] = ", ".join(top.tolist())
+    terms = np.array(vec.get_feature_names_out())
+    top_terms_per_cluster = _top_terms(X, labels, best_k, terms)
 
     clusters = (
         df.groupby("cluster_id")
@@ -178,37 +191,35 @@ def stage_cluster():
     )
     clusters["top_terms"] = clusters["cluster_id"].map(top_terms_per_cluster)
 
-    # ---------- purete vs top_label (ponderee par cnt)
-    purity_rows = []
-    for c, g in df.groupby("cluster_id"):
-        by_label = g.groupby("top_label")["cnt"].sum()
-        total = by_label.sum()
-        purity = float(by_label.max() / total) if total else 0.0
-        purity_rows.append(
-            {
-                "cluster_id": int(c),
-                "purity": purity,
-                "total_cnt": int(total),
-                "dominant_label": str(by_label.idxmax()),
-            }
-        )
-    pur = pd.DataFrame(purity_rows)
-    weighted_purity = float(
-        (pur["purity"] * pur["total_cnt"]).sum() / pur["total_cnt"].sum()
-    )
+    # ---------- evaluation sur les lignes ETIQUETEES uniquement
+    labeled_eval = _labeled_eval(df)
+
+    # ---------- cluster principal par label BGL
+    per_label = _per_label_clusters(df)
+
+    # ---------- verification template « rbs signal handler »
+    rbs_check = _rbs_check(df)
 
     # ---------- clusters des 20 alertes IF sans FATAL
     alert_clusters = _if_alert_clusters(df, labels)
 
     metrics = {
-        "n_templates": int(len(df)),
+        "n_templates": int(n_templates),
         "n_distinct_templates": int(df["template"].nunique()),
         "tfidf_features": int(X.shape[1]),
-        "k_tested": K_RANGE,
+        "k_tested": k_range,
         "silhouette_scores": {str(k): v for k, v in sil_scores.items()},
         "k_selected": int(best_k),
-        "silhouette": best_sil,
-        "purity_vs_top_label_weighted": weighted_purity,
+        "silhouette": float(best_sil),
+        "bound_hit": bool(bound_hit),
+        "method": method,
+        "agglomerative": (
+            {k: v for k, v in agglo_info.items() if k != "labels"}
+            if agglo_info else None
+        ),
+        "labeled_eval": labeled_eval,
+        "per_label_main_cluster": per_label,
+        "rbs_check": rbs_check,
         "clusters": clusters.sort_values(
             "total_cnt", ascending=False
         ).head(10).to_dict("records"),
@@ -230,6 +241,162 @@ def stage_cluster():
     return metrics
 
 
+def _top_terms(X, labels, k, terms):
+    """Top termes par cluster = moyenne tfidf la plus forte."""
+    out = {}
+    for c in range(k):
+        mask = labels == c
+        if not mask.any():
+            out[c] = ""
+            continue
+        centroid = np.asarray(X[mask].mean(axis=0)).ravel()
+        top = terms[np.argsort(centroid)[-TOP_TERMS:][::-1]]
+        out[c] = ", ".join(top.tolist())
+    return out
+
+
+def _try_agglomerative(X, k, Xs, sil_scores, t0):
+    """KMeans a la borne haute -> essaie un agglomeratif cosinus.
+
+    Echantillonne au plus 8000 docs (SVD 50 -> euclidien sur vecteurs
+    L2-normalises ~ cosinus) puis assigne tous les docs au centroide
+    le plus proche. Retourne silhouette + labels complets ou None.
+    """
+    from sklearn.cluster import AgglomerativeClustering
+    from sklearn.decomposition import TruncatedSVD
+    from sklearn.metrics import silhouette_score
+
+    n = X.shape[0]
+    sample_n = min(8000, n)
+    rng = np.random.RandomState(RANDOM_STATE)
+    idx = rng.choice(n, size=sample_n, replace=False) if n > sample_n \
+        else np.arange(n)
+    n_comp = min(50, X.shape[1] - 1)
+    Xd = TruncatedSVD(
+        n_components=n_comp, random_state=RANDOM_STATE
+    ).fit_transform(X)
+    norms = np.linalg.norm(Xd, axis=1, keepdims=True)
+    Xd = Xd / np.maximum(norms, 1e-12)
+
+    try:
+        agg = AgglomerativeClustering(
+            n_clusters=k, metric="euclidean", linkage="average"
+        )
+        sub_labels = agg.fit_predict(Xd[idx])
+    except Exception as exc:  # memoire ou convergence
+        print(f"[cluster] agglomeratif impossible : {exc}")
+        return {"error": str(exc)}
+
+    # centroïdes des clusters sur l'echantillon -> assignation complete
+    cents = np.zeros((k, Xd.shape[1]), dtype=np.float64)
+    for c in range(k):
+        m = sub_labels == c
+        if m.any():
+            cents[c] = Xd[idx][m].mean(axis=0)
+    cn = np.linalg.norm(cents, axis=1, keepdims=True)
+    cents = cents / np.maximum(cn, 1e-12)
+    all_labels = np.argmax(Xd @ cents.T, axis=1)
+
+    sil = silhouette_score(
+        Xd[idx], all_labels[idx], sample_size=min(20000, sample_n)
+    )
+    print(f"[cluster] agglomeratif cosinus : silhouette={sil:.4f}")
+    return {
+        "method": "agglomerative_cosine_sampled",
+        "sample_size": int(sample_n),
+        "n_components": int(n_comp),
+        "silhouette": float(sil),
+        "labels": all_labels,
+    }
+
+
+def _labeled_eval(df):
+    """Purete et NMI sur les lignes ETIQUETEES (label <> '-').
+
+    Chaque template est pondere par labeled_cnt et affecte a son
+    top_label (approximation : label majoritaire par template).
+    """
+    from sklearn.metrics import normalized_mutual_info_score
+
+    lab = df[df["labeled_cnt"] > 0]
+    if lab.empty:
+        return {"n_labeled_lines": 0}
+    # expansion : une occurrence par ligne etiquetee
+    reps = lab["labeled_cnt"].astype(int).to_numpy()
+    y_clu = np.repeat(lab["cluster_id"].to_numpy(), reps)
+    y_lab = np.repeat(lab["top_label"].to_numpy(), reps)
+
+    nmi = float(normalized_mutual_info_score(y_lab, y_clu))
+
+    # purete ponderee par cluster
+    total = len(y_clu)
+    purity_num = 0.0
+    per_cluster = []
+    for c in np.unique(y_clu):
+        m = y_clu == c
+        cnt_c = int(m.sum())
+        vals, counts = np.unique(y_lab[m], return_counts=True)
+        p = float(counts.max() / cnt_c)
+        purity_num += p * cnt_c
+        per_cluster.append(
+            {"cluster_id": int(c), "labeled_lines": cnt_c,
+             "purity": p, "dominant_label": str(vals[counts.argmax()])}
+        )
+    weighted_purity = purity_num / total if total else 0.0
+    return {
+        "n_labeled_lines": int(total),
+        "n_templates_labeled": int(len(lab)),
+        "purity_weighted": float(weighted_purity),
+        "nmi": nmi,
+        "per_cluster": sorted(
+            per_cluster, key=lambda r: -r["labeled_lines"]
+        )[:15],
+    }
+
+
+def _per_label_clusters(df):
+    """Pour chaque label BGL : cluster principal et part de ses lignes."""
+    lab = df[df["labeled_cnt"] > 0]
+    out = []
+    for label, g in lab.groupby("top_label"):
+        by_clu = g.groupby("cluster_id")["labeled_cnt"].sum()
+        total = int(by_clu.sum())
+        best_c = int(by_clu.idxmax())
+        out.append(
+            {
+                "label": str(label),
+                "labeled_lines": total,
+                "main_cluster": best_c,
+                "share_in_main_cluster": float(by_clu.max() / total),
+            }
+        )
+    out.sort(key=lambda r: -r["labeled_lines"])
+    return out
+
+
+def _rbs_check(df):
+    """Cluster des templates 'rbs signal handler' vs 'error register'."""
+    tpl_map = dict(zip(df["template_id"], df["cluster_id"]))
+
+    def find(pat):
+        rx = re.compile(pat, re.I)
+        hits = df[df["template"].map(lambda t: bool(rx.search(t)))]
+        return [
+            {
+                "template_id": int(r.template_id),
+                "cluster_id": int(tpl_map[r.template_id]),
+                "template": r.template[:140],
+                "cnt": int(r.cnt),
+            }
+            for r in hits.itertuples()
+        ]
+
+    return {
+        "rbs_signal_handler": find(r"rbs signal handler"),
+        "error_register_state": find(r"error.*register.*state|register.*state"),
+    }
+
+
 def _if_alert_clusters(df, labels):
     """Associe les 20 alertes IF (metrics.json module 1) a leur cluster."""
     if not os.path.exists(ANOMALY_METRICS):
@@ -240,16 +407,22 @@ def _if_alert_clusters(df, labels):
     if not alerts:
         return {"n_alerts": 0}
 
-    key2row = {
-        (r.template, r.component): (r.template_id, labels[i])
-        for i, r in df.iterrows()
-    }
+    # comparaison au niveau des tokens (les jokers <...> et <*> sont
+    # retires par tokenize -> template drain == contenu masque si le
+    # template couvre le message)
+    key2row = {}
+    for i, r in df.iterrows():
+        key2row.setdefault(tokenize(r.template), []).append(
+            (r.template_id, labels[i])
+        )
     results = []
     matched = 0
     for a in alerts:
         tpl = mask_content(a.get("dominant_content", ""))
         comp = a.get("dominant_component", "")
-        hit = key2row.get((tpl, comp))
+        tok = tokenize(tpl)
+        hits = key2row.get(tok, [])
+        hit = hits[0] if hits else None
         entry = {
             "window_start": a.get("window_start"),
             "template": tpl[:120],

@@ -738,9 +738,7 @@ def stage_refresh():
         f"REFRESH {SCORES_TABLE}",
         f"COMPUTE STATS {SCORES_TABLE}",
     ):
-        cur.execute(stmt)
-        while cur.has_result_set:
-            cur.fetchall()
+        cur.execute(stmt)  # DDL sans resultat : pas de fetch
     conn.close()
     print(f"[refresh] {SCORES_TABLE} OK")
 

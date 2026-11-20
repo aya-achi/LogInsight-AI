@@ -1,7 +1,7 @@
 {
-  "n_templates": 14715,
-  "n_distinct_templates": 14715,
-  "tfidf_features": 542,
+  "n_templates": 493,
+  "n_distinct_templates": 493,
+  "tfidf_features": 424,
   "k_tested": [
     10,
     15,
@@ -13,104 +13,512 @@
     45,
     50,
     55,
-    60
+    60,
+    65,
+    70,
+    75,
+    80,
+    85,
+    90,
+    95,
+    100,
+    105,
+    110,
+    115,
+    120,
+    125,
+    130,
+    135,
+    140,
+    145,
+    150
   ],
   "silhouette_scores": {
-    "10": 0.325533390045166,
-    "15": 0.2954026162624359,
-    "20": 0.3537980616092682,
-    "25": 0.32191768288612366,
-    "30": 0.3522832691669464,
-    "35": 0.32136020064353943,
-    "40": 0.35119345784187317,
-    "45": 0.3577632009983063,
-    "50": 0.3750452995300293,
-    "55": 0.3936440348625183,
-    "60": 0.4136852025985718
+    "10": 0.10834755748510361,
+    "15": 0.12445057183504105,
+    "20": 0.17072491347789764,
+    "25": 0.20975421369075775,
+    "30": 0.22049814462661743,
+    "35": 0.25694048404693604,
+    "40": 0.2622860372066498,
+    "45": 0.2789638042449951,
+    "50": 0.31004804372787476,
+    "55": 0.3216387629508972,
+    "60": 0.33628737926483154,
+    "65": 0.3387986719608307,
+    "70": 0.3456326723098755,
+    "75": 0.36239802837371826,
+    "80": 0.3795837461948395,
+    "85": 0.3963710367679596,
+    "90": 0.4074680507183075,
+    "95": 0.42599809169769287,
+    "100": 0.4344910681247711,
+    "105": 0.43553149700164795,
+    "110": 0.4546375572681427,
+    "115": 0.44278159737586975,
+    "120": 0.44892218708992004,
+    "125": 0.4734896421432495,
+    "130": 0.4686338007450104,
+    "135": 0.4709324836730957,
+    "140": 0.46938884258270264,
+    "145": 0.4823784828186035,
+    "150": 0.47934114933013916
   },
-  "k_selected": 60,
-  "silhouette": 0.4136852025985718,
-  "purity_vs_top_label_weighted": 0.9252940441409375,
+  "k_selected": 145,
+  "silhouette": 0.4823784828186035,
+  "bound_hit": false,
+  "method": "kmeans",
+  "agglomerative": null,
+  "labeled_eval": {
+    "n_labeled_lines": 348460,
+    "n_templates_labeled": 62,
+    "purity_weighted": 0.7931900361591,
+    "nmi": 0.8413343563275528,
+    "per_cluster": [
+      {
+        "cluster_id": 54,
+        "labeled_lines": 216226,
+        "purity": 0.7063627870838844,
+        "dominant_label": "KERNDTLB"
+      },
+      {
+        "cluster_id": 34,
+        "labeled_lines": 59995,
+        "purity": 0.8670889240770064,
+        "dominant_label": "APPSEV"
+      },
+      {
+        "cluster_id": 105,
+        "labeled_lines": 31531,
+        "purity": 1.0,
+        "dominant_label": "KERNMNTF"
+      },
+      {
+        "cluster_id": 11,
+        "labeled_lines": 23060,
+        "purity": 1.0,
+        "dominant_label": "KERNTERM"
+      },
+      {
+        "cluster_id": 51,
+        "labeled_lines": 6145,
+        "purity": 1.0,
+        "dominant_label": "KERNREC"
+      },
+      {
+        "cluster_id": 108,
+        "labeled_lines": 4001,
+        "purity": 0.9955011247188202,
+        "dominant_label": "KERNRTSP"
+      },
+      {
+        "cluster_id": 6,
+        "labeled_lines": 3024,
+        "purity": 0.8201058201058201,
+        "dominant_label": "APPUNAV"
+      },
+      {
+        "cluster_id": 126,
+        "labeled_lines": 1503,
+        "purity": 1.0,
+        "dominant_label": "KERNMICRO"
+      },
+      {
+        "cluster_id": 110,
+        "labeled_lines": 816,
+        "purity": 1.0,
+        "dominant_label": "APPOUT"
+      },
+      {
+        "cluster_id": 112,
+        "labeled_lines": 720,
+        "purity": 1.0,
+        "dominant_label": "KERNMNT"
+      },
+      {
+        "cluster_id": 103,
+        "labeled_lines": 278,
+        "purity": 1.0,
+        "dominant_label": "KERNTERM"
+      },
+      {
+        "cluster_id": 86,
+        "labeled_lines": 223,
+        "purity": 1.0,
+        "dominant_label": "KERNMC"
+      },
+      {
+        "cluster_id": 49,
+        "labeled_lines": 192,
+        "purity": 0.8645833333333334,
+        "dominant_label": "LINKIAP"
+      },
+      {
+        "cluster_id": 109,
+        "labeled_lines": 192,
+        "purity": 1.0,
+        "dominant_label": "KERNPOW"
+      },
+      {
+        "cluster_id": 118,
+        "labeled_lines": 168,
+        "purity": 1.0,
+        "dominant_label": "KERNSOCK"
+      }
+    ]
+  },
+  "per_label_main_cluster": [
+    {
+      "label": "KERNDTLB",
+      "labeled_lines": 152734,
+      "main_cluster": 54,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "KERNSTOR",
+      "labeled_lines": 63491,
+      "main_cluster": 54,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "APPSEV",
+      "labeled_lines": 52021,
+      "main_cluster": 34,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "KERNMNTF",
+      "labeled_lines": 31531,
+      "main_cluster": 105,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "KERNTERM",
+      "labeled_lines": 23338,
+      "main_cluster": 11,
+      "share_in_main_cluster": 0.988088096666381
+    },
+    {
+      "label": "KERNREC",
+      "labeled_lines": 6145,
+      "main_cluster": 51,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "APPREAD",
+      "labeled_lines": 5983,
+      "main_cluster": 34,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "KERNRTSP",
+      "labeled_lines": 3983,
+      "main_cluster": 108,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "APPUNAV",
+      "labeled_lines": 2480,
+      "main_cluster": 6,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "APPTO",
+      "labeled_lines": 1991,
+      "main_cluster": 34,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "KERNMICRO",
+      "labeled_lines": 1503,
+      "main_cluster": 126,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "APPOUT",
+      "labeled_lines": 816,
+      "main_cluster": 110,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "KERNMNT",
+      "labeled_lines": 720,
+      "main_cluster": 112,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "APPBUSY",
+      "labeled_lines": 512,
+      "main_cluster": 6,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "KERNMC",
+      "labeled_lines": 342,
+      "main_cluster": 86,
+      "share_in_main_cluster": 0.652046783625731
+    },
+    {
+      "label": "KERNSOCK",
+      "labeled_lines": 209,
+      "main_cluster": 118,
+      "share_in_main_cluster": 0.8038277511961722
+    },
+    {
+      "label": "KERNPOW",
+      "labeled_lines": 192,
+      "main_cluster": 109,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "LINKIAP",
+      "labeled_lines": 166,
+      "main_cluster": 49,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "KERNSERV",
+      "labeled_lines": 94,
+      "main_cluster": 46,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "MASABNORM",
+      "labeled_lines": 37,
+      "main_cluster": 73,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "APPCHILD",
+      "labeled_lines": 32,
+      "main_cluster": 6,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "LINKDISC",
+      "labeled_lines": 24,
+      "main_cluster": 49,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "KERNPAN",
+      "labeled_lines": 18,
+      "main_cluster": 108,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "KERNCON",
+      "labeled_lines": 16,
+      "main_cluster": 104,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "KERNNOETH",
+      "labeled_lines": 14,
+      "main_cluster": 4,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "LINKPAP",
+      "labeled_lines": 14,
+      "main_cluster": 94,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "MONPOW",
+      "labeled_lines": 12,
+      "main_cluster": 4,
+      "share_in_main_cluster": 0.6666666666666666
+    },
+    {
+      "label": "APPTORUS",
+      "labeled_lines": 10,
+      "main_cluster": 27,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "MASNORM",
+      "labeled_lines": 10,
+      "main_cluster": 58,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "KERNPROG",
+      "labeled_lines": 5,
+      "main_cluster": 78,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "KERNFLOAT",
+      "labeled_lines": 3,
+      "main_cluster": 57,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "KERNRTSA",
+      "labeled_lines": 3,
+      "main_cluster": 88,
+      "share_in_main_cluster": 0.6666666666666666
+    },
+    {
+      "label": "MMCS",
+      "labeled_lines": 3,
+      "main_cluster": 93,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "LINKBLL",
+      "labeled_lines": 2,
+      "main_cluster": 49,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "MONNULL",
+      "labeled_lines": 2,
+      "main_cluster": 4,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "KERNBIT",
+      "labeled_lines": 1,
+      "main_cluster": 35,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "KERNEXT",
+      "labeled_lines": 1,
+      "main_cluster": 27,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "KERNTLBE",
+      "labeled_lines": 1,
+      "main_cluster": 54,
+      "share_in_main_cluster": 1.0
+    },
+    {
+      "label": "MONILL",
+      "labeled_lines": 1,
+      "main_cluster": 33,
+      "share_in_main_cluster": 1.0
+    }
+  ],
+  "rbs_check": {
+    "rbs_signal_handler": [
+      {
+        "template_id": 6,
+        "cluster_id": 39,
+        "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a single instance of a co",
+        "cnt": 135092
+      },
+      {
+        "template_id": 417,
+        "cluster_id": 39,
+        "template": "instance of a correctable ddr. RAS KERNEL INFO <NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was",
+        "cnt": 4
+      }
+    ],
+    "error_register_state": [
+      {
+        "template_id": 404,
+        "cluster_id": 8,
+        "template": "gister: machine state register: machine state register: machine state register: machine state register: machine state register:",
+        "cnt": 5
+      },
+      {
+        "template_id": 405,
+        "cluster_id": 8,
+        "template": "machine state register: machine state register: machine state register: machine state register: machine state register: machine",
+        "cnt": 5
+      },
+      {
+        "template_id": 407,
+        "cluster_id": 8,
+        "template": "state register: machine state register: machine state register: machine state register: machine state register: machine state re",
+        "cnt": 5
+      }
+    ]
+  },
   "clusters": [
     {
-      "cluster_id": 59,
-      "n_templates": 395,
-      "total_cnt": 3890568,
-      "labeled_cnt": 128083,
-      "labeled_share": 0.03292141404545557,
-      "top_terms": "error, register, is, in, state, not, to, address"
-    },
-    {
-      "cluster_id": 42,
-      "n_templates": 58,
-      "total_cnt": 482362,
-      "labeled_cnt": 216537,
-      "labeled_share": 0.44890973998781,
-      "top_terms": "interrupt, bit, input, unit, critical, wire, warning, torus"
-    },
-    {
-      "cluster_id": 15,
-      "n_templates": 99,
-      "total_cnt": 244670,
-      "labeled_cnt": 3840,
-      "labeled_share": 0.015694609065271592,
-      "top_terms": "ciod, or, file, program, map, loading, error, from"
-    },
-    {
-      "cluster_id": 28,
-      "n_templates": 53,
-      "total_cnt": 75434,
+      "cluster_id": 111,
+      "n_templates": 2,
+      "total_cnt": 1706789,
       "labeled_cnt": 0,
       "labeled_share": 0.0,
-      "top_terms": "corrected, detected, dcr, torus, and, error, seconds, over"
+      "top_terms": "core, written, data, to, file, for, node, ciod"
     },
     {
-      "cluster_id": 1,
-      "n_templates": 1710,
-      "total_cnt": 2433,
+      "cluster_id": 48,
+      "n_templates": 2,
+      "total_cnt": 563489,
       "labeled_cnt": 0,
       "labeled_share": 0.0,
-      "top_terms": "new, inserted, database, into, the, chip, ba, bd"
-    },
-    {
-      "cluster_id": 2,
-      "n_templates": 988,
-      "total_cnt": 1522,
-      "labeled_cnt": 0,
-      "labeled_share": 0.0,
-      "top_terms": "nodecard, shutting, down, as, action, service, mtype, part"
+      "top_terms": "exceptions, alignment, point, floating, xer, written, write, with"
     },
     {
       "cluster_id": 5,
-      "n_templates": 894,
-      "total_cnt": 1379,
+      "n_templates": 4,
+      "total_cnt": 465211,
       "labeled_cnt": 0,
       "labeled_share": 0.0,
-      "top_terms": "status, sep, tue, pdt, changed, chip, bd, ef"
+      "top_terms": "dear, iar, kernel, integer, exceptions, alignment, detected, ras"
     },
     {
-      "cluster_id": 7,
-      "n_templates": 893,
-      "total_cnt": 1279,
-      "labeled_cnt": 0,
-      "labeled_share": 0.0,
-      "top_terms": "status, thu, aug, pdt, changed, chip, bd, ef"
+      "cluster_id": 54,
+      "n_templates": 4,
+      "total_cnt": 216524,
+      "labeled_cnt": 216226,
+      "labeled_share": 0.998623709150025,
+      "top_terms": "tlb, interrupt, data, error, instruction, written, write, with"
     },
     {
-      "cluster_id": 3,
-      "n_templates": 895,
-      "total_cnt": 1173,
+      "cluster_id": 100,
+      "n_templates": 2,
+      "total_cnt": 201253,
       "labeled_cnt": 0,
       "labeled_share": 0.0,
-      "top_terms": "status, tue, aug, pdt, changed, chip, bd, ef"
+      "top_terms": "mask, ce, at, abnormally, xffffffff, xer, written, write"
     },
     {
-      "cluster_id": 25,
-      "n_templates": 485,
-      "total_cnt": 845,
+      "cluster_id": 106,
+      "n_templates": 2,
+      "total_cnt": 135096,
       "labeled_cnt": 0,
       "labeled_share": 0.0,
-      "top_terms": "new, inserted, database, into, the, ea, chip, da"
+      "top_terms": "critical, interrupts, input, microseconds, total, time, max, spent"
+    },
+    {
+      "cluster_id": 39,
+      "n_templates": 2,
+      "total_cnt": 135096,
+      "labeled_cnt": 0,
+      "labeled_share": 0.0,
+      "top_terms": "microseconds, instance, the, correctable, rbs, single, maximum, handler"
+    },
+    {
+      "cluster_id": 12,
+      "n_templates": 5,
+      "total_cnt": 125593,
+      "labeled_cnt": 0,
+      "labeled_share": 0.0,
+      "top_terms": "cache, parity, error, block, instruction, data, corrected, to"
+    },
+    {
+      "cluster_id": 19,
+      "n_templates": 4,
+      "total_cnt": 84253,
+      "labeled_cnt": 0,
+      "labeled_share": 0.0,
+      "top_terms": "source, assert, hit, function, expression, cpp, condition, int"
+    },
+    {
+      "cluster_id": 87,
+      "n_templates": 3,
+      "total_cnt": 83275,
+      "labeled_cnt": 0,
+      "labeled_share": 0.0,
+      "top_terms": "corrected, ddr, detected, and, total, of, rank, symbol"
     }
   ],
   "if_alerts_no_fatal": {
@@ -121,141 +529,141 @@
         "window_start": "2005-12-01 16:35:00",
         "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
         "component": "KERNEL",
-        "template_id": 27,
-        "cluster_id": "59"
+        "template_id": 6,
+        "cluster_id": "39"
       },
       {
         "window_start": "2005-12-01 14:37:00",
         "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
         "component": "KERNEL",
-        "template_id": 27,
-        "cluster_id": "59"
+        "template_id": 6,
+        "cluster_id": "39"
       },
       {
         "window_start": "2005-11-11 07:03:00",
-        "template": "iar <HEX> dear <HEX>",
+        "template": "iar <NUM> dear <HEX>",
         "component": "KERNEL",
-        "template_id": 14479,
-        "cluster_id": "59"
+        "template_id": 1,
+        "cluster_id": "5"
       },
       {
         "window_start": "2005-12-01 14:36:00",
         "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
         "component": "KERNEL",
-        "template_id": 27,
-        "cluster_id": "59"
+        "template_id": 6,
+        "cluster_id": "39"
       },
       {
         "window_start": "2005-12-01 14:45:00",
         "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
         "component": "KERNEL",
-        "template_id": 27,
-        "cluster_id": "59"
+        "template_id": 6,
+        "cluster_id": "39"
       },
       {
         "window_start": "2005-12-01 14:48:00",
         "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
         "component": "KERNEL",
-        "template_id": 27,
-        "cluster_id": "59"
+        "template_id": 6,
+        "cluster_id": "39"
       },
       {
         "window_start": "2005-12-01 16:45:00",
         "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
         "component": "KERNEL",
-        "template_id": 27,
-        "cluster_id": "59"
+        "template_id": 6,
+        "cluster_id": "39"
       },
       {
         "window_start": "2005-12-01 16:33:00",
         "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
         "component": "KERNEL",
-        "template_id": 27,
-        "cluster_id": "59"
+        "template_id": 6,
+        "cluster_id": "39"
       },
       {
         "window_start": "2005-12-01 16:41:00",
         "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
         "component": "KERNEL",
-        "template_id": 27,
-        "cluster_id": "59"
+        "template_id": 6,
+        "cluster_id": "39"
       },
       {
         "window_start": "2005-12-01 16:39:00",
         "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
         "component": "KERNEL",
-        "template_id": 27,
-        "cluster_id": "59"
+        "template_id": 6,
+        "cluster_id": "39"
       },
       {
         "window_start": "2005-12-01 14:35:00",
         "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
         "component": "KERNEL",
-        "template_id": 27,
-        "cluster_id": "59"
+        "template_id": 6,
+        "cluster_id": "39"
       },
       {
         "window_start": "2005-12-01 14:44:00",
         "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
         "component": "KERNEL",
-        "template_id": 27,
-        "cluster_id": "59"
+        "template_id": 6,
+        "cluster_id": "39"
       },
       {
         "window_start": "2005-12-01 16:32:00",
         "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
         "component": "KERNEL",
-        "template_id": 27,
-        "cluster_id": "59"
+        "template_id": 6,
+        "cluster_id": "39"
       },
       {
         "window_start": "2005-12-01 16:38:00",
         "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
         "component": "KERNEL",
-        "template_id": 27,
-        "cluster_id": "59"
+        "template_id": 6,
+        "cluster_id": "39"
       },
       {
         "window_start": "2005-12-01 16:29:00",
         "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
         "component": "KERNEL",
-        "template_id": 27,
-        "cluster_id": "59"
+        "template_id": 6,
+        "cluster_id": "39"
       },
       {
         "window_start": "2005-12-01 16:44:00",
         "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
         "component": "KERNEL",
-        "template_id": 27,
-        "cluster_id": "59"
+        "template_id": 6,
+        "cluster_id": "39"
       },
       {
         "window_start": "2005-12-01 14:38:00",
         "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
         "component": "KERNEL",
-        "template_id": 27,
-        "cluster_id": "59"
+        "template_id": 6,
+        "cluster_id": "39"
       },
       {
         "window_start": "2005-12-01 14:47:00",
         "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
         "component": "KERNEL",
-        "template_id": 27,
-        "cluster_id": "59"
+        "template_id": 6,
+        "cluster_id": "39"
       },
       {
         "window_start": "2005-12-01 14:50:00",
         "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
         "component": "KERNEL",
-        "template_id": 27,
-        "cluster_id": "59"
+        "template_id": 6,
+        "cluster_id": "39"
       },
       {
         "window_start": "2005-12-01 16:47:00",
         "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
         "component": "KERNEL",
-        "template_id": 27,
-        "cluster_id": "59"
+        "template_id": 6,
+        "cluster_id": "39"
       }
     ]
   }

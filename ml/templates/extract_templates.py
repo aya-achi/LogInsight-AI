@@ -223,9 +223,7 @@ def stage_refresh():
         f"REFRESH {TEMPLATES_TABLE}",
         f"COMPUTE STATS {TEMPLATES_TABLE}",
     ):
-        cur.execute(stmt)
-        while cur.has_result_set:
-            cur.fetchall()
+        cur.execute(stmt)  # DDL sans resultat : pas de fetch
     conn.close()
     print(f"[refresh] {TEMPLATES_TABLE} OK")
 

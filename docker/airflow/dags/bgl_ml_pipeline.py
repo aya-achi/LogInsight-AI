@@ -18,6 +18,7 @@ ML_ENV = {
     "IMPALA_PORT": "21050",
     "WEBHDFS_URL": "http://namenode:9870",
     "WEBHDFS_DATANODE_HOST": "datanode:9864",
+    "PARQUET_DIR": "/tmp/bgl_pq_v2",
 }
 
 with DAG(
@@ -49,7 +50,8 @@ with DAG(
     build_templates = BashOperator(
         task_id="build_templates",
         bash_command=(
-            "python /opt/airflow/ml/templates/extract_templates.py all"
+            "python /opt/airflow/ml/templates/drain_templates.py "
+            "all --source hdfs"
         ),
         env=ML_ENV,
     )
@@ -65,7 +67,7 @@ with DAG(
     refresh_templates = BashOperator(
         task_id="refresh_templates",
         bash_command=(
-            "python /opt/airflow/ml/templates/extract_templates.py refresh"
+            "python /opt/airflow/ml/templates/drain_templates.py refresh"
         ),
         env=ML_ENV,
     )
