@@ -231,6 +231,7 @@ def stage_cluster():
 
     # ---------- ecriture table Impala
     out = df[["template_id", "cluster_id"]].copy()
+    out["cluster_id"] = out["cluster_id"].astype("int32")
     out["top_terms"] = out["cluster_id"].map(top_terms_per_cluster)
     out.to_parquet(LOCAL_CLUSTERS, index=False)
     webhdfs_write_file(

@@ -1,0 +1,233 @@
+{
+  "n_clusters": 145,
+  "k_tested": [
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25
+  ],
+  "silhouette_scores": {
+    "15": 0.04543689577000142,
+    "16": 0.05141526747441656,
+    "17": 0.04706145627199718,
+    "18": 0.04839386312833685,
+    "19": 0.045731092384378697,
+    "20": 0.050048895939352855,
+    "21": 0.05565865286031675,
+    "22": 0.05859843035785412,
+    "23": 0.06049335605872314,
+    "24": 0.06244450273556954,
+    "25": 0.07025174593263095
+  },
+  "k_selected": 25,
+  "silhouette": 0.07025174593263095,
+  "families": [
+    {
+      "family_id": 14,
+      "n_templates": 17,
+      "total_cnt": 1780694,
+      "labeled_cnt": 0,
+      "family_label": "core, generated, files, for",
+      "labeled_share": 0.0
+    },
+    {
+      "family_id": 11,
+      "n_templates": 8,
+      "total_cnt": 596801,
+      "labeled_cnt": 0,
+      "family_label": "enable, exceptions, alignment, floating",
+      "labeled_share": 0.0
+    },
+    {
+      "family_id": 21,
+      "n_templates": 12,
+      "total_cnt": 467950,
+      "labeled_cnt": 0,
+      "family_label": "dear, correctable, iar, lr",
+      "labeled_share": 0.0
+    },
+    {
+      "family_id": 6,
+      "n_templates": 38,
+      "total_cnt": 328944,
+      "labeled_cnt": 3027,
+      "family_label": "file, map, ciod, node",
+      "labeled_share": 0.009202174230264117
+    },
+    {
+      "family_id": 4,
+      "n_templates": 15,
+      "total_cnt": 325113,
+      "labeled_cnt": 216242,
+      "family_label": "interrupt, program, tlb, data",
+      "labeled_share": 0.6651287398535278
+    },
+    {
+      "family_id": 15,
+      "n_templates": 22,
+      "total_cnt": 317106,
+      "labeled_cnt": 27339,
+      "family_label": "max, rts, kernel, interrupts",
+      "labeled_share": 0.086214073527464
+    },
+    {
+      "family_id": 3,
+      "n_templates": 77,
+      "total_cnt": 166130,
+      "labeled_cnt": 66174,
+      "family_label": "is, not, message, packet",
+      "labeled_share": 0.3983266116896406
+    },
+    {
+      "family_id": 20,
+      "n_templates": 26,
+      "total_cnt": 129432,
+      "labeled_cnt": 75,
+      "family_label": "parity, error, cache, manager",
+      "labeled_share": 0.0005794548488781754
+    },
+    {
+      "family_id": 22,
+      "n_templates": 10,
+      "total_cnt": 121818,
+      "labeled_cnt": 0,
+      "family_label": "address, instruction, data, capture",
+      "labeled_share": 0.0
+    },
+    {
+      "family_id": 7,
+      "n_templates": 15,
+      "total_cnt": 117230,
+      "labeled_cnt": 0,
+      "family_label": "dcr, detected, corrected, and",
+      "labeled_share": 0.0
+    },
+    {
+      "family_id": 18,
+      "n_templates": 23,
+      "total_cnt": 115234,
+      "labeled_cnt": 0,
+      "family_label": "invalid, loading, or, image",
+      "labeled_share": 0.0
+    },
+    {
+      "family_id": 12,
+      "n_templates": 22,
+      "total_cnt": 83157,
+      "labeled_cnt": 226,
+      "family_label": "machine, register, state, check",
+      "labeled_share": 0.0027177507606094497
+    },
+    {
+      "family_id": 8,
+      "n_templates": 22,
+      "total_cnt": 56538,
+      "labeled_cnt": 32553,
+      "family_label": "failed, training, got, wanted",
+      "labeled_share": 0.575772047118752
+    },
+    {
+      "family_id": 1,
+      "n_templates": 8,
+      "total_cnt": 53541,
+      "labeled_cnt": 0,
+      "family_label": "vpd, processor, nodecard, ecid",
+      "labeled_share": 0.0
+    },
+    {
+      "family_id": 16,
+      "n_templates": 18,
+      "total_cnt": 15475,
+      "labeled_cnt": 4,
+      "family_label": "ff, status, chip, ip",
+      "labeled_share": 0.00025848142164781906
+    },
+    {
+      "family_id": 2,
+      "n_templates": 30,
+      "total_cnt": 9074,
+      "labeled_cnt": 0,
+      "family_label": "by, on, done, this",
+      "labeled_share": 0.0
+    },
+    {
+      "family_id": 10,
+      "n_templates": 44,
+      "total_cnt": 7655,
+      "labeled_cnt": 1,
+      "family_label": "java, lang, caught, reply",
+      "labeled_share": 0.00013063357282821686
+    },
+    {
+      "family_id": 5,
+      "n_templates": 19,
+      "total_cnt": 5214,
+      "labeled_cnt": 1742,
+      "family_label": "fpr, round, minus, plus",
+      "labeled_share": 0.33410049865746066
+    },
+    {
+      "family_id": 24,
+      "n_templates": 4,
+      "total_cnt": 4771,
+      "labeled_cnt": 0,
+      "family_label": "purpose, registers, special, general",
+      "labeled_share": 0.0
+    },
+    {
+      "family_id": 0,
+      "n_templates": 9,
+      "total_cnt": 4025,
+      "labeled_cnt": 0,
+      "family_label": "summary, of, size, out",
+      "labeled_share": 0.0
+    },
+    {
+      "family_id": 9,
+      "n_templates": 14,
+      "total_cnt": 3831,
+      "labeled_cnt": 94,
+      "family_label": "as, action, service, part",
+      "labeled_share": 0.02453667449752023
+    },
+    {
+      "family_id": 13,
+      "n_templates": 15,
+      "total_cnt": 2942,
+      "labeled_cnt": 758,
+      "family_label": "to, consider, replacing, rank",
+      "labeled_share": 0.2576478585995921
+    },
+    {
+      "family_id": 17,
+      "n_templates": 12,
+      "total_cnt": 367,
+      "labeled_cnt": 0,
+      "family_label": "been, has, started, bglmaster",
+      "labeled_share": 0.0
+    },
+    {
+      "family_id": 19,
+      "n_templates": 5,
+      "total_cnt": 226,
+      "labeled_cnt": 225,
+      "family_label": "mailboxmonitor, lib_ido_error, servicemailboxes, socket",
+      "labeled_share": 0.995575221238938
+    },
+    {
+      "family_id": 23,
+      "n_templates": 8,
+      "total_cnt": 225,
+      "labeled_cnt": 0,
+      "family_label": "target, ido, ffffffff, jtagid",
+      "labeled_share": 0.0
+    }
+  ]
+}
