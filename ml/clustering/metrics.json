@@ -1,0 +1,262 @@
+{
+  "n_templates": 14715,
+  "n_distinct_templates": 14715,
+  "tfidf_features": 542,
+  "k_tested": [
+    10,
+    15,
+    20,
+    25,
+    30,
+    35,
+    40,
+    45,
+    50,
+    55,
+    60
+  ],
+  "silhouette_scores": {
+    "10": 0.325533390045166,
+    "15": 0.2954026162624359,
+    "20": 0.3537980616092682,
+    "25": 0.32191768288612366,
+    "30": 0.3522832691669464,
+    "35": 0.32136020064353943,
+    "40": 0.35119345784187317,
+    "45": 0.3577632009983063,
+    "50": 0.3750452995300293,
+    "55": 0.3936440348625183,
+    "60": 0.4136852025985718
+  },
+  "k_selected": 60,
+  "silhouette": 0.4136852025985718,
+  "purity_vs_top_label_weighted": 0.9252940441409375,
+  "clusters": [
+    {
+      "cluster_id": 59,
+      "n_templates": 395,
+      "total_cnt": 3890568,
+      "labeled_cnt": 128083,
+      "labeled_share": 0.03292141404545557,
+      "top_terms": "error, register, is, in, state, not, to, address"
+    },
+    {
+      "cluster_id": 42,
+      "n_templates": 58,
+      "total_cnt": 482362,
+      "labeled_cnt": 216537,
+      "labeled_share": 0.44890973998781,
+      "top_terms": "interrupt, bit, input, unit, critical, wire, warning, torus"
+    },
+    {
+      "cluster_id": 15,
+      "n_templates": 99,
+      "total_cnt": 244670,
+      "labeled_cnt": 3840,
+      "labeled_share": 0.015694609065271592,
+      "top_terms": "ciod, or, file, program, map, loading, error, from"
+    },
+    {
+      "cluster_id": 28,
+      "n_templates": 53,
+      "total_cnt": 75434,
+      "labeled_cnt": 0,
+      "labeled_share": 0.0,
+      "top_terms": "corrected, detected, dcr, torus, and, error, seconds, over"
+    },
+    {
+      "cluster_id": 1,
+      "n_templates": 1710,
+      "total_cnt": 2433,
+      "labeled_cnt": 0,
+      "labeled_share": 0.0,
+      "top_terms": "new, inserted, database, into, the, chip, ba, bd"
+    },
+    {
+      "cluster_id": 2,
+      "n_templates": 988,
+      "total_cnt": 1522,
+      "labeled_cnt": 0,
+      "labeled_share": 0.0,
+      "top_terms": "nodecard, shutting, down, as, action, service, mtype, part"
+    },
+    {
+      "cluster_id": 5,
+      "n_templates": 894,
+      "total_cnt": 1379,
+      "labeled_cnt": 0,
+      "labeled_share": 0.0,
+      "top_terms": "status, sep, tue, pdt, changed, chip, bd, ef"
+    },
+    {
+      "cluster_id": 7,
+      "n_templates": 893,
+      "total_cnt": 1279,
+      "labeled_cnt": 0,
+      "labeled_share": 0.0,
+      "top_terms": "status, thu, aug, pdt, changed, chip, bd, ef"
+    },
+    {
+      "cluster_id": 3,
+      "n_templates": 895,
+      "total_cnt": 1173,
+      "labeled_cnt": 0,
+      "labeled_share": 0.0,
+      "top_terms": "status, tue, aug, pdt, changed, chip, bd, ef"
+    },
+    {
+      "cluster_id": 25,
+      "n_templates": 485,
+      "total_cnt": 845,
+      "labeled_cnt": 0,
+      "labeled_share": 0.0,
+      "top_terms": "new, inserted, database, into, the, ea, chip, da"
+    }
+  ],
+  "if_alerts_no_fatal": {
+    "n_alerts": 20,
+    "n_matched": 20,
+    "alerts": [
+      {
+        "window_start": "2005-12-01 16:35:00",
+        "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
+        "component": "KERNEL",
+        "template_id": 27,
+        "cluster_id": "59"
+      },
+      {
+        "window_start": "2005-12-01 14:37:00",
+        "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
+        "component": "KERNEL",
+        "template_id": 27,
+        "cluster_id": "59"
+      },
+      {
+        "window_start": "2005-11-11 07:03:00",
+        "template": "iar <HEX> dear <HEX>",
+        "component": "KERNEL",
+        "template_id": 14479,
+        "cluster_id": "59"
+      },
+      {
+        "window_start": "2005-12-01 14:36:00",
+        "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
+        "component": "KERNEL",
+        "template_id": 27,
+        "cluster_id": "59"
+      },
+      {
+        "window_start": "2005-12-01 14:45:00",
+        "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
+        "component": "KERNEL",
+        "template_id": 27,
+        "cluster_id": "59"
+      },
+      {
+        "window_start": "2005-12-01 14:48:00",
+        "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
+        "component": "KERNEL",
+        "template_id": 27,
+        "cluster_id": "59"
+      },
+      {
+        "window_start": "2005-12-01 16:45:00",
+        "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
+        "component": "KERNEL",
+        "template_id": 27,
+        "cluster_id": "59"
+      },
+      {
+        "window_start": "2005-12-01 16:33:00",
+        "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
+        "component": "KERNEL",
+        "template_id": 27,
+        "cluster_id": "59"
+      },
+      {
+        "window_start": "2005-12-01 16:41:00",
+        "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
+        "component": "KERNEL",
+        "template_id": 27,
+        "cluster_id": "59"
+      },
+      {
+        "window_start": "2005-12-01 16:39:00",
+        "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
+        "component": "KERNEL",
+        "template_id": 27,
+        "cluster_id": "59"
+      },
+      {
+        "window_start": "2005-12-01 14:35:00",
+        "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
+        "component": "KERNEL",
+        "template_id": 27,
+        "cluster_id": "59"
+      },
+      {
+        "window_start": "2005-12-01 14:44:00",
+        "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
+        "component": "KERNEL",
+        "template_id": 27,
+        "cluster_id": "59"
+      },
+      {
+        "window_start": "2005-12-01 16:32:00",
+        "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
+        "component": "KERNEL",
+        "template_id": 27,
+        "cluster_id": "59"
+      },
+      {
+        "window_start": "2005-12-01 16:38:00",
+        "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
+        "component": "KERNEL",
+        "template_id": 27,
+        "cluster_id": "59"
+      },
+      {
+        "window_start": "2005-12-01 16:29:00",
+        "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
+        "component": "KERNEL",
+        "template_id": 27,
+        "cluster_id": "59"
+      },
+      {
+        "window_start": "2005-12-01 16:44:00",
+        "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
+        "component": "KERNEL",
+        "template_id": 27,
+        "cluster_id": "59"
+      },
+      {
+        "window_start": "2005-12-01 14:38:00",
+        "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
+        "component": "KERNEL",
+        "template_id": 27,
+        "cluster_id": "59"
+      },
+      {
+        "window_start": "2005-12-01 14:47:00",
+        "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
+        "component": "KERNEL",
+        "template_id": 27,
+        "cluster_id": "59"
+      },
+      {
+        "window_start": "2005-12-01 14:50:00",
+        "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
+        "component": "KERNEL",
+        "template_id": 27,
+        "cluster_id": "59"
+      },
+      {
+        "window_start": "2005-12-01 16:47:00",
+        "template": "<NUM> microseconds spent in the rbs signal handler during <NUM> calls. <NUM> microseconds was the maximum time for a sin",
+        "component": "KERNEL",
+        "template_id": 27,
+        "cluster_id": "59"
+      }
+    ]
+  }
+}
