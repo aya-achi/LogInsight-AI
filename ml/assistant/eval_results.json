@@ -1,0 +1,361 @@
+{
+  "n_questions": 15,
+  "exact_count": 15,
+  "exact_accuracy": 1.0,
+  "unverified_count": 0,
+  "mean_elapsed_s": 16.9,
+  "results": [
+    {
+      "id": "q01_total_lines",
+      "question": "Combien de lignes de logs au total dans le dataset BGL ?",
+      "expected_sql": "SELECT COUNT(*) AS n FROM bgl.logs_full_partitioned",
+      "expected_first_row": [
+        "4747963"
+      ],
+      "sql": "SELECT COUNT(*) AS total_logs FROM bgl.logs_full_partitioned LIMIT 200",
+      "answer": "Il y a **4 747 963** lignes de logs au total dans le dataset BGL.  \nCe chiffre correspond au nombre d’enregistrements de la table partitionnée `bgl.logs_full_partitioned`.  \nRequete : SELECT COUNT(*) AS total_logs FROM bgl.logs_full_partitioned LIMIT 200",
+      "verified": true,
+      "exact": true,
+      "num_hits": 1,
+      "n_expected_nums": 1,
+      "expected_nums": [
+        [
+          "4747963",
+          "4747963.0000",
+          "4747963.000000"
+        ]
+      ],
+      "elapsed_s": 90.95
+    },
+    {
+      "id": "q02_level_counts",
+      "question": "Quelle est la repartition des logs par niveau (level) ?",
+      "expected_sql": "SELECT level, SUM(count) AS n FROM bgl.log_windows GROUP BY level ORDER BY n DESC",
+      "expected_first_row": [
+        "INFO",
+        "3701880"
+      ],
+      "sql": "SELECT level, SUM(count) AS total_logs FROM bgl.log_windows GROUP BY level ORDER BY total_logs DESC LIMIT 200",
+      "answer": "La répartition des logs par niveau est : INFO = 3 701 880, FATAL = 854 650, ERROR = 112 355, WARNING = 23 357, SEVERE = 19 213, FAILURE = 1 714, Kill = 306, single = 4, microseconds = 4, « 0x00544eb8, » = 2.  \nLe niveau INFO représente plus de 70 % du volume total.  \nRequete : SELECT level, SUM(count) AS total_logs FROM bgl.log_windows GROUP BY level ORDER BY total_logs DESC LIMIT 200",
+      "verified": true,
+      "exact": true,
+      "num_hits": 1,
+      "n_expected_nums": 1,
+      "expected_nums": [
+        [
+          "3701880",
+          "3701880.0000",
+          "3701880.000000"
+        ]
+      ],
+      "elapsed_s": 11.84
+    },
+    {
+      "id": "q03_top_node",
+      "question": "Quel est le noeud le plus actif en nombre de lignes de log ?",
+      "expected_sql": "SELECT node, COUNT(*) AS n FROM bgl.logs_full_partitioned GROUP BY node ORDER BY n DESC LIMIT 5",
+      "expected_first_row": [
+        "R30-M0-N9-C:J16-U01",
+        "152329"
+      ],
+      "sql": "SELECT node, COUNT(*) AS line_count FROM bgl.logs_full_partitioned GROUP BY node ORDER BY line_count DESC LIMIT 1",
+      "answer": "Le nœud le plus actif est **R30‑M0‑N9‑C:J16‑U01** avec **152 329** lignes de log.  \nCette valeur provient du comptage de toutes les lignes de la table `bgl.logs_full_partitioned`.  \nRequete : SELECT node, COUNT(*) AS line_count FROM bgl.logs_full_partitioned GROUP BY node ORDER BY line_count DESC LIMIT 1",
+      "verified": true,
+      "exact": true,
+      "num_hits": 1,
+      "n_expected_nums": 1,
+      "expected_nums": [
+        [
+          "152329",
+          "152329.0000",
+          "152329.000000"
+        ]
+      ],
+      "elapsed_s": 23.47
+    },
+    {
+      "id": "q04_labeled_lines",
+      "question": "Combien de lignes ont un label BGL (label different de '-') ?",
+      "expected_sql": "SELECT COUNT(*) AS n FROM bgl.logs_full_partitioned WHERE label <> '-'",
+      "expected_first_row": [
+        "348460"
+      ],
+      "sql": "SELECT COUNT(*) FROM bgl.logs_full_partitioned WHERE label <> '-' LIMIT 200",
+      "answer": "Il y a **348 460** lignes dont le label BGL est différent de « - ».  \nCes lignes sont comptées dans la table bgl.logs_full_partitioned.  \nRequete : SELECT COUNT(*) FROM bgl.logs_full_partitioned WHERE label <> '-' LIMIT 200",
+      "verified": true,
+      "exact": true,
+      "num_hits": 1,
+      "n_expected_nums": 1,
+      "expected_nums": [
+        [
+          "348460",
+          "348460.0000",
+          "348460.000000"
+        ]
+      ],
+      "elapsed_s": 15.62
+    },
+    {
+      "id": "q05_incident_2005_09_20",
+      "question": "Combien de lignes de log le 20 septembre 2005 (pdate 2005.09.20) ?",
+      "expected_sql": "SELECT COUNT(*) AS n FROM bgl.logs_full_partitioned WHERE pdate = '2005.09.20'",
+      "expected_first_row": [
+        "100042"
+      ],
+      "sql": "SELECT COUNT(*) AS log_count FROM bgl.logs_full_partitioned WHERE pdate = '2005.09.20' LIMIT 200",
+      "answer": "Le 20 septembre 2005, il y a **100 042** lignes de log.  \nCette valeur provient du comptage des enregistrements dans la table bgl.logs_full_partitioned pour la date indiquée.  \nRequete : SELECT COUNT(*) AS log_count FROM bgl.logs_full_partitioned WHERE pdate = '2005.09.20' LIMIT 200",
+      "verified": true,
+      "exact": true,
+      "num_hits": 1,
+      "n_expected_nums": 1,
+      "expected_nums": [
+        [
+          "100042",
+          "100042.0000",
+          "100042.000000"
+        ]
+      ],
+      "elapsed_s": 5.98
+    },
+    {
+      "id": "q06_fatal_2005_09_20",
+      "question": "Combien de lignes FATAL le 20 septembre 2005 ?",
+      "expected_sql": "SELECT COUNT(*) AS n FROM bgl.logs_full_partitioned WHERE pdate = '2005.09.20' AND level = 'FATAL'",
+      "expected_first_row": [
+        "23931"
+      ],
+      "sql": "SELECT COUNT(*) AS fatal_count FROM bgl.logs_full_partitioned WHERE pdate = '2005.09.20' AND level = 'FATAL' LIMIT 200",
+      "answer": "Il y avait **23 931** lignes FATAL le 20 septembre 2005.  \nCette valeur provient du comptage des enregistrements dont le champ `level` vaut « FATAL » pour la date spécifiée.  \nRequete : SELECT COUNT(*) AS fatal_count FROM bgl.logs_full_partitioned WHERE pdate = '2005.09.20' AND level = 'FATAL' LIMIT 200",
+      "verified": true,
+      "exact": true,
+      "num_hits": 1,
+      "n_expected_nums": 1,
+      "expected_nums": [
+        [
+          "23931",
+          "23931.0000",
+          "23931.000000"
+        ]
+      ],
+      "elapsed_s": 5.3
+    },
+    {
+      "id": "q07_top_template",
+      "question": "Quel est le template le plus frequent ?",
+      "expected_sql": "SELECT template, cnt FROM bgl.log_templates ORDER BY cnt DESC LIMIT 1",
+      "expected_first_row": [
+        "generating core. <NUM>",
+        "1706751"
+      ],
+      "sql": "SELECT template_id, template, cnt FROM bgl.log_templates ORDER BY cnt DESC LIMIT 1",
+      "answer": "Le template le plus fréquent est **« generating core. <NUM> »** (template_id 0) avec **1 706 751** occurrences.  \nIl surpasse largement les autres templates répertoriés dans les familles.  \nRequete : SELECT template_id, template, cnt FROM bgl.log_templates ORDER BY cnt DESC LIMIT 1",
+      "verified": true,
+      "exact": true,
+      "num_hits": 1,
+      "n_expected_nums": 1,
+      "expected_nums": [
+        [
+          "1706751",
+          "1706751.0000",
+          "1706751.000000"
+        ]
+      ],
+      "elapsed_s": 4.02
+    },
+    {
+      "id": "q08_rbs_cluster",
+      "question": "Dans quel cluster KMeans se trouve le template du signal handler RBS ?",
+      "expected_sql": "SELECT tc.cluster_id FROM bgl.template_clusters tc JOIN bgl.log_templates lt ON tc.template_id = lt.template_id WHERE lt.template LIKE '%rbs signal handler%' LIMIT 1",
+      "expected_first_row": [
+        "39"
+      ],
+      "sql": "SELECT tc.cluster_id FROM bgl.log_templates AS lt JOIN bgl.template_clusters AS tc ON lt.template_id = tc.template_id WHERE lt.template LIKE '%rbs signal handler%' LIMIT 1",
+      "answer": "Le template du signal handler RBS se trouve dans le cluster KMeans 39.  \nCette information provient du résultat de la requête SQL et du document indiquant que le template « rbs signal handler » appartient au cluster 39.  \nRequete : SELECT tc.cluster_id FROM bgl.log_templates AS lt JOIN bgl.template_clusters AS tc ON lt.template_id = tc.template_id WHERE lt.template LIKE '%rbs signal handler%' LIMIT 1",
+      "verified": true,
+      "exact": true,
+      "num_hits": 1,
+      "n_expected_nums": 1,
+      "expected_nums": [
+        [
+          "39",
+          "39.0000",
+          "39.000000"
+        ]
+      ],
+      "elapsed_s": 4.2
+    },
+    {
+      "id": "q09_n_templates",
+      "question": "Combien de templates distincts ont ete extraits ?",
+      "expected_sql": "SELECT COUNT(*) AS n FROM bgl.log_templates",
+      "expected_first_row": [
+        "493"
+      ],
+      "sql": "SELECT COUNT(DISTINCT template_id) AS distinct_templates FROM bgl.log_templates LIMIT 200",
+      "answer": "Il y a **493** templates distincts qui ont été extraits.  \nCe chiffre provient du comptage distinct des `template_id` dans la table `bgl.log_templates`.  \nRequete : SELECT COUNT(DISTINCT template_id) AS distinct_templates FROM bgl.log_templates LIMIT 200",
+      "verified": true,
+      "exact": true,
+      "num_hits": 1,
+      "n_expected_nums": 1,
+      "expected_nums": [
+        [
+          "493",
+          "493.0000",
+          "493.000000"
+        ]
+      ],
+      "elapsed_s": 5.65
+    },
+    {
+      "id": "q10_n_families",
+      "question": "Combien de familles de templates existent ?",
+      "expected_sql": "SELECT COUNT(DISTINCT family_id) AS n FROM bgl.template_clusters",
+      "expected_first_row": [
+        "25"
+      ],
+      "sql": "SELECT COUNT(DISTINCT family_id) AS nb_families FROM bgl.template_clusters LIMIT 200",
+      "answer": "Il existe **25** familles de templates.  \nCe chiffre provient du comptage distinct des `family_id` dans la table `bgl.template_clusters`.  \nRequete : SELECT COUNT(DISTINCT family_id) AS nb_families FROM bgl.template_clusters LIMIT 200",
+      "verified": true,
+      "exact": true,
+      "num_hits": 1,
+      "n_expected_nums": 1,
+      "expected_nums": [
+        [
+          "25",
+          "25.0000",
+          "25.000000"
+        ]
+      ],
+      "elapsed_s": 4.67
+    },
+    {
+      "id": "q11_top_anomaly",
+      "question": "Quelle minute du jeu de test a le score d'anomalie le plus eleve ?",
+      "expected_sql": "SELECT window_start, anomaly_score, total FROM bgl.anomaly_scores WHERE split = 'test' ORDER BY anomaly_score DESC LIMIT 1",
+      "expected_first_row": [
+        "2005-12-17 17:32:00",
+        "0.7454714358257445",
+        "17"
+      ],
+      "sql": "SELECT window_start, anomaly_score FROM bgl.anomaly_scores WHERE split = 'test' ORDER BY anomaly_score DESC LIMIT 1",
+      "answer": "La minute du jeu de test qui possède le score d’anomalie le plus élevé est le 17 décembre 2005 à 17:32, avec un score de 0.7454714358257445.  \nCette valeur provient du premier rang du classement décroissant des scores.  \nRequete : SELECT window_start, anomaly_score FROM bgl.anomaly_scores WHERE split = 'test' ORDER BY anomaly_score DESC LIMIT 1",
+      "verified": true,
+      "exact": true,
+      "num_hits": 2,
+      "n_expected_nums": 2,
+      "expected_nums": [
+        [
+          "0.745471",
+          "0.7454714358",
+          "0.7455"
+        ],
+        [
+          "17",
+          "17.0000",
+          "17.000000"
+        ]
+      ],
+      "elapsed_s": 19.1
+    },
+    {
+      "id": "q12_labeled_minutes",
+      "question": "Combien de fenetres actives du test contiennent au moins un evenement etiquete ?",
+      "expected_sql": "SELECT COUNT(*) AS n FROM bgl.anomaly_scores WHERE split = 'test' AND has_label_event",
+      "expected_first_row": [
+        "384"
+      ],
+      "sql": "SELECT COUNT(*) AS windows_with_label FROM bgl.anomaly_scores WHERE split = 'test' AND has_label_event = 1 LIMIT 200",
+      "answer": "384 fenêtres actives du jeu test contiennent au moins un événement étiqueté.  \nCeci correspond aux enregistrements où has_label_event = 1.  \nRequete : SELECT COUNT(*) AS windows_with_label FROM bgl.anomaly_scores WHERE split = 'test' AND has_label_event = 1 LIMIT 200",
+      "verified": true,
+      "exact": true,
+      "num_hits": 1,
+      "n_expected_nums": 1,
+      "expected_nums": [
+        [
+          "384",
+          "384.0000",
+          "384.000000"
+        ]
+      ],
+      "elapsed_s": 10.81
+    },
+    {
+      "id": "q13_top_family",
+      "question": "Quelle famille de templates represente le plus de lignes ?",
+      "expected_sql": "SELECT tc.family_id, tc.family_label, SUM(lt.cnt) AS n FROM bgl.template_clusters tc JOIN bgl.log_templates lt ON tc.template_id = lt.template_id GROUP BY tc.family_id, tc.family_label ORDER BY n DESC LIMIT 1",
+      "expected_first_row": [
+        "14",
+        "core, generated, files, for",
+        "1780694"
+      ],
+      "sql": "SELECT tc.family_id, tc.family_label, SUM(lt.cnt) AS total_lines FROM bgl.log_templates AS lt JOIN bgl.template_clusters AS tc ON lt.template_id = tc.template_id GROUP BY tc.family_id, tc.family_label ORDER BY total_lines DESC LIMIT 1",
+      "answer": "La famille de templates qui représente le plus de lignes est la famille 14 (« core, generated, files, for ») avec **1 780 694** lignes.  \nCette famille dépasse largement les autres familles répertoriées.  \nRequete : SELECT tc.family_id, tc.family_label, SUM(lt.cnt) AS total_lines FROM bgl.log_templates AS lt JOIN bgl.template_clusters AS tc ON lt.template_id = tc.template_id GROUP BY tc.family_id, tc.family_label ORDER BY total_lines DESC LIMIT 1",
+      "verified": true,
+      "exact": true,
+      "num_hits": 2,
+      "n_expected_nums": 2,
+      "expected_nums": [
+        [
+          "14",
+          "14.0000",
+          "14.000000"
+        ],
+        [
+          "1780694",
+          "1780694.0000",
+          "1780694.000000"
+        ]
+      ],
+      "elapsed_s": 17.04
+    },
+    {
+      "id": "q14_top_label_template",
+      "question": "Quel label BGL est le plus frequent parmi les templates (top_label) ?",
+      "expected_sql": "SELECT top_label, SUM(labeled_cnt) AS n FROM bgl.log_templates GROUP BY top_label ORDER BY n DESC LIMIT 1",
+      "expected_first_row": [
+        "KERNDTLB",
+        "152734"
+      ],
+      "sql": "SELECT top_label, SUM(labeled_cnt) AS total_labeled FROM bgl.log_templates WHERE top_label <> '-' GROUP BY top_label ORDER BY total_labeled DESC LIMIT 1",
+      "answer": "Le label BGL le plus fréquent parmi les templates est **KERNDTLB** avec **152 734** occurrences.  \nRequete : SELECT top_label, SUM(labeled_cnt) AS total_labeled FROM bgl.log_templates WHERE top_label <> '-' GROUP BY top_label ORDER BY total_labeled DESC LIMIT 1",
+      "verified": true,
+      "exact": true,
+      "num_hits": 1,
+      "n_expected_nums": 1,
+      "expected_nums": [
+        [
+          "152734",
+          "152734.0000",
+          "152734.000000"
+        ]
+      ],
+      "elapsed_s": 25.62
+    },
+    {
+      "id": "q15_top_pdate",
+      "question": "Quelle date (pdate) contient le plus de lignes de log ?",
+      "expected_sql": "SELECT pdate, COUNT(*) AS n FROM bgl.logs_full_partitioned GROUP BY pdate ORDER BY n DESC LIMIT 1",
+      "expected_first_row": [
+        "2005.07.09",
+        "381708"
+      ],
+      "sql": "SELECT pdate, COUNT(*) AS cnt FROM bgl.logs_full_partitioned GROUP BY pdate ORDER BY cnt DESC LIMIT 1",
+      "answer": "La date qui contient le plus de lignes de log est le **2005.07.09** avec **381 708** lignes.  \nCette date représente la plus forte concentration de logs parmi les 4 747 963 lignes totales.  \nRequete : SELECT pdate, COUNT(*) AS cnt FROM bgl.logs_full_partitioned GROUP BY pdate ORDER BY cnt DESC LIMIT 1",
+      "verified": true,
+      "exact": true,
+      "num_hits": 2,
+      "n_expected_nums": 2,
+      "expected_nums": [
+        [
+          "2005.07.09"
+        ],
+        [
+          "381708",
+          "381708.0000",
+          "381708.000000"
+        ]
+      ],
+      "elapsed_s": 9.16
+    }
+  ]
+}

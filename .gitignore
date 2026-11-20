@@ -41,3 +41,7 @@ livrables/rapport/verification.txt
 
 # Livrables — rapport LaTeX retiré du dépôt (rapport final Word/PDF)
 livrables/
+
+# Assistant retrieval index (regenerable)
+ml/assistant/index/
+ml/assistant/eval_results_partial.json

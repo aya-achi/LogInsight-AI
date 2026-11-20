@@ -764,6 +764,34 @@ def api_filter_options():
     return _json_cached(("resp:filter-options", current_table()), 300, _compute)
 
 
+_assistant_mod = None
+
+
+def _get_assistant():
+    global _assistant_mod
+    if _assistant_mod is None:
+        import sys
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        sys.path.insert(0, os.path.join(root, "ml", "assistant"))
+        import assistant as _assistant_mod_impl
+        _assistant_mod = _assistant_mod_impl
+    return _assistant_mod
+
+
+@app.route("/api/assistant", methods=["POST"])
+def api_assistant():
+    """Assistant de questions sur les logs (retrieval + SQL valide)."""
+    data = request.get_json(silent=True) or {}
+    question = (data.get("question") or "").strip()
+    if not question:
+        return jsonify({"error": "question requise"}), 400
+    try:
+        mod = _get_assistant()
+        return jsonify(mod.ask(question))
+    except Exception as e:
+        return jsonify({"error": str(e), "question": question}), 500
+
+
 @app.route("/")
 def index():
     return send_from_directory(app.static_folder, "index.html")

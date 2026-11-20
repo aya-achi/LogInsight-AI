@@ -124,6 +124,9 @@ services:
       BGL_SPARK_DRIVER_BIND_ADDRESS: 0.0.0.0
       BGL_SPARK_DRIVER_PORT: "38040"
       BGL_SPARK_BLOCK_MANAGER_PORT: "38041"
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-groq}
+      LLM_MODEL: ${LLM_MODEL:-openai/gpt-oss-120b}
     command: scheduler
     networks:
       - bigdata-network

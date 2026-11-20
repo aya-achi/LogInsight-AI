@@ -1,0 +1,92 @@
+[
+  {
+    "id": "q01_total_lines",
+    "question": "Combien de lignes de logs au total dans le dataset BGL ?",
+    "expected_sql": "SELECT COUNT(*) AS n FROM bgl.logs_full_partitioned",
+    "check": "Le nombre de lignes attendu est le premier resultat."
+  },
+  {
+    "id": "q02_level_counts",
+    "question": "Quelle est la repartition des logs par niveau (level) ?",
+    "expected_sql": "SELECT level, SUM(count) AS n FROM bgl.log_windows GROUP BY level ORDER BY n DESC",
+    "check": "Verifier les volumes par niveau."
+  },
+  {
+    "id": "q03_top_node",
+    "question": "Quel est le noeud le plus actif en nombre de lignes de log ?",
+    "expected_sql": "SELECT node, COUNT(*) AS n FROM bgl.logs_full_partitioned GROUP BY node ORDER BY n DESC LIMIT 5",
+    "check": "Le noeud en tete doit apparaitre."
+  },
+  {
+    "id": "q04_labeled_lines",
+    "question": "Combien de lignes ont un label BGL (label different de '-') ?",
+    "expected_sql": "SELECT COUNT(*) AS n FROM bgl.logs_full_partitioned WHERE label <> '-'",
+    "check": "Nombre de lignes etiquetees."
+  },
+  {
+    "id": "q05_incident_2005_09_20",
+    "question": "Combien de lignes de log le 20 septembre 2005 (pdate 2005.09.20) ?",
+    "expected_sql": "SELECT COUNT(*) AS n FROM bgl.logs_full_partitioned WHERE pdate = '2005.09.20'",
+    "check": "Volume du jour de l'incident."
+  },
+  {
+    "id": "q06_fatal_2005_09_20",
+    "question": "Combien de lignes FATAL le 20 septembre 2005 ?",
+    "expected_sql": "SELECT COUNT(*) AS n FROM bgl.logs_full_partitioned WHERE pdate = '2005.09.20' AND level = 'FATAL'",
+    "check": "Volume FATAL du jour d'incident."
+  },
+  {
+    "id": "q07_top_template",
+    "question": "Quel est le template le plus frequent ?",
+    "expected_sql": "SELECT template, cnt FROM bgl.log_templates ORDER BY cnt DESC LIMIT 1",
+    "check": "Le template en tete et son count doivent apparaitre."
+  },
+  {
+    "id": "q08_rbs_cluster",
+    "question": "Dans quel cluster KMeans se trouve le template du signal handler RBS ?",
+    "expected_sql": "SELECT tc.cluster_id FROM bgl.template_clusters tc JOIN bgl.log_templates lt ON tc.template_id = lt.template_id WHERE lt.template LIKE '%rbs signal handler%' LIMIT 1",
+    "check": "Le cluster du template rbs doit apparaitre."
+  },
+  {
+    "id": "q09_n_templates",
+    "question": "Combien de templates distincts ont ete extraits ?",
+    "expected_sql": "SELECT COUNT(*) AS n FROM bgl.log_templates",
+    "check": "Nombre de templates (493)."
+  },
+  {
+    "id": "q10_n_families",
+    "question": "Combien de familles de templates existent ?",
+    "expected_sql": "SELECT COUNT(DISTINCT family_id) AS n FROM bgl.template_clusters",
+    "check": "Nombre de familles (25)."
+  },
+  {
+    "id": "q11_top_anomaly",
+    "question": "Quelle minute du jeu de test a le score d'anomalie le plus eleve ?",
+    "expected_sql": "SELECT window_start, anomaly_score, total FROM bgl.anomaly_scores WHERE split = 'test' ORDER BY anomaly_score DESC LIMIT 1",
+    "check": "La window_start et le score doivent apparaitre."
+  },
+  {
+    "id": "q12_labeled_minutes",
+    "question": "Combien de fenetres actives du test contiennent au moins un evenement etiquete ?",
+    "expected_sql": "SELECT COUNT(*) AS n FROM bgl.anomaly_scores WHERE split = 'test' AND has_label_event",
+    "check": "Nombre de minutes etiquetees dans le test."
+  },
+  {
+    "id": "q13_top_family",
+    "question": "Quelle famille de templates represente le plus de lignes ?",
+    "expected_sql": "SELECT tc.family_id, tc.family_label, SUM(lt.cnt) AS n FROM bgl.template_clusters tc JOIN bgl.log_templates lt ON tc.template_id = lt.template_id GROUP BY tc.family_id, tc.family_label ORDER BY n DESC LIMIT 1",
+    "check": "La famille en tete doit apparaitre."
+  },
+  {
+    "id": "q14_top_label_template",
+    "question": "Quel label BGL est le plus frequent parmi les templates (top_label) ?",
+    "expected_sql": "SELECT top_label, SUM(labeled_cnt) AS n FROM bgl.log_templates GROUP BY top_label ORDER BY n DESC LIMIT 1",
+    "check": "Le top_label en tete doit apparaitre."
+  },
+  {
+    "id": "q15_top_pdate",
+    "question": "Quelle date (pdate) contient le plus de lignes de log ?",
+    "expected_sql": "SELECT pdate, COUNT(*) AS n FROM bgl.logs_full_partitioned GROUP BY pdate ORDER BY n DESC LIMIT 1",
+    "check": "La pdate dominante doit apparaitre."
+  }
+]
