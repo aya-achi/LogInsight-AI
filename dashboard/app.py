@@ -792,6 +792,251 @@ def api_assistant():
         return jsonify({"error": str(e), "question": question}), 500
 
 
+# ------------------------------------------------------------- IA views
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _ia_alert_source(fatal_part, is_anomaly):
+    """Origine de l'alerte : règle FATAL, IF seule, ou les deux."""
+    fatal = bool(fatal_part and fatal_part > 0)
+    iff = bool(is_anomaly)
+    if fatal and iff:
+        return "both"
+    if fatal:
+        return "fatal"
+    if iff:
+        return "if"
+    return "none"
+
+
+@app.route("/api/ia/anomalies")
+def api_ia_anomalies():
+    """anomaly_score par minute active + type d'alerte, filtre dates."""
+    def _compute():
+        where = ["1=1"]
+        d_from = request.args.get("from", "").strip()
+        d_to = request.args.get("to", "").strip()
+        if re.match(r"^\d{4}-\d{2}-\d{2}$", d_from):
+            where.append(f"window_start >= '{d_from} 00:00:00'")
+        if re.match(r"^\d{4}-\d{2}-\d{2}$", d_to):
+            where.append(f"window_start < '{d_to} 23:59:59'")
+        _, rows = query(
+            "SELECT window_start, total, fatal_part, error_part, "
+            "anomaly_score, is_anomaly, has_label_event "
+            "FROM bgl.anomaly_scores WHERE " + " AND ".join(where) +
+            " ORDER BY window_start")
+        pts = []
+        for r in rows:
+            ws, total, fp, ep, score, is_anom, hl = r
+            pts.append({
+                "t": ws.isoformat() if hasattr(ws, "isoformat") else str(ws),
+                "total": total,
+                "fatal_part": fp,
+                "error_part": ep,
+                "score": score,
+                "alert": _ia_alert_source(fp, is_anom),
+                "has_label": bool(hl),
+            })
+        return {"points": pts, "count": len(pts)}
+    return _json_cached(("resp:ia-anomalies",
+                         request.query_string.decode()), 120, _compute)
+
+
+@app.route("/api/ia/minute")
+def api_ia_minute():
+    """Détail d'une minute + top 5 templates (minute_templates)."""
+    ts = request.args.get("ts", "").strip()
+    if not re.match(r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}", ts):
+        return jsonify({"error": "paramètre ts invalide"}), 400
+    ts_sql = ts.replace("T", " ")[:19]
+    _, rows = query(
+        "SELECT window_start, total, fatal_part, error_part, "
+        "anomaly_score, is_anomaly, has_label_event, split "
+        "FROM bgl.anomaly_scores WHERE window_start = "
+        f"'{ts_sql}' LIMIT 1")
+    if not rows:
+        return jsonify({"error": "minute introuvable"}), 404
+    ws, total, fp, ep, score, is_anom, hl, split = rows[0]
+    templates = []
+    try:
+        _, trows = query(
+            "SELECT lt.template, lt.component, mt.cnt, "
+            "tc.family_name, tc.cluster_id "
+            "FROM bgl.minute_templates mt "
+            "JOIN bgl.log_templates lt ON mt.template_id = lt.template_id "
+            "LEFT JOIN bgl.template_clusters tc "
+            "  ON mt.template_id = tc.template_id "
+            f"WHERE mt.window_start = '{ts_sql}' "
+            "ORDER BY mt.cnt DESC LIMIT 5")
+        templates = [
+            {"template": t, "component": c, "cnt": n,
+             "family": fam, "cluster_id": cid}
+            for t, c, n, fam, cid in trows
+        ]
+    except Exception:
+        templates = []
+    return jsonify({
+        "window_start": ws.isoformat() if hasattr(ws, "isoformat")
+        else str(ws),
+        "total": total, "fatal_part": fp, "error_part": ep,
+        "anomaly_score": score, "is_anomaly": bool(is_anom),
+        "has_label_event": bool(hl), "split": split,
+        "alert": _ia_alert_source(fp, is_anom),
+        "top_templates": templates,
+    })
+
+
+@app.route("/api/ia/incidents")
+def api_ia_incidents():
+    """Alertes regroupées : minutes consécutives, écart ≤ 2 min."""
+    def _compute():
+        _, rows = query(
+            "SELECT window_start, total, fatal_part, anomaly_score, "
+            "is_anomaly FROM bgl.anomaly_scores "
+            "WHERE fatal_part > 0 OR is_anomaly "
+            "ORDER BY window_start")
+        alerts = []
+        for ws, total, fp, score, is_anom in rows:
+            alerts.append({
+                "t": ws, "total": total or 0,
+                "fatal": bool(fp and fp > 0),
+                "if": bool(is_anom),
+            })
+        # regroupement : écart ≤ 120 s entre window_start
+        incidents = []
+        cur = None
+        for a in alerts:
+            if cur is None or (a["t"] - cur["last"]).total_seconds() > 120:
+                if cur:
+                    incidents.append(cur)
+                cur = {"start": a["t"], "last": a["t"],
+                       "minutes": [a]}
+            else:
+                cur["minutes"].append(a)
+                cur["last"] = a["t"]
+        if cur:
+            incidents.append(cur)
+
+        # famille dominante par incident via minute_templates
+        fam_rows = []
+        try:
+            _, fam_rows = query(
+                "SELECT mt.window_start, tc.family_name, "
+                "SUM(mt.cnt) AS n "
+                "FROM bgl.minute_templates mt "
+                "JOIN bgl.template_clusters tc "
+                "  ON mt.template_id = tc.template_id "
+                "WHERE mt.window_start IN ("
+                "  SELECT window_start FROM bgl.anomaly_scores "
+                "  WHERE fatal_part > 0 OR is_anomaly) "
+                "GROUP BY mt.window_start, tc.family_name")
+        except Exception:
+            fam_rows = []
+        fam_by_minute = {}
+        for ws, fam, n in fam_rows:
+            fam_by_minute.setdefault(ws, []).append((fam or "?", n or 0))
+
+        out = []
+        for inc in incidents:
+            mins = inc["minutes"]
+            n = len(mins)
+            tot = sum(m["total"] for m in mins)
+            has_fatal = any(m["fatal"] for m in mins)
+            has_if = any(m["if"] for m in mins)
+            src = ("both" if has_fatal and has_if else
+                   "fatal" if has_fatal else "if")
+            # famille dominante = argmax des volumes sur les minutes
+            fam_vol = {}
+            for m in mins:
+                for fam, cnt in fam_by_minute.get(m["t"], []):
+                    fam_vol[fam] = fam_vol.get(fam, 0) + cnt
+            dom_fam = (max(fam_vol.items(), key=lambda kv: kv[1])[0]
+                       if fam_vol else None)
+            out.append({
+                "start": inc["start"].isoformat()
+                if hasattr(inc["start"], "isoformat")
+                else str(inc["start"]),
+                "end": inc["last"].isoformat()
+                if hasattr(inc["last"], "isoformat") else str(inc["last"]),
+                "minutes": n,
+                "total_lines": tot,
+                "source": src,
+                "dominant_family": dom_fam,
+            })
+        out.sort(key=lambda x: x["start"])
+        return {"incidents": out, "count": len(out)}
+    return _json_cached(("resp:ia-incidents",
+                         request.query_string.decode()), 300, _compute)
+
+
+@app.route("/api/ia/families")
+def api_ia_families():
+    """Hiérarchie familles → clusters → templates (recherche côté client)."""
+    def _compute():
+        _, rows = query(
+            "SELECT tc.family_id, tc.family_name, tc.family_label, "
+            "tc.cluster_id, tc.top_terms, lt.template_id, lt.template, "
+            "lt.component, lt.cnt, lt.labeled_cnt, lt.top_label "
+            "FROM bgl.template_clusters tc "
+            "JOIN bgl.log_templates lt ON tc.template_id = lt.template_id "
+            "ORDER BY tc.family_id, tc.cluster_id, lt.cnt DESC")
+        fams = {}
+        for (fid, fname, flabel, cid, tterms, tid, tpl, comp, cnt, lc,
+             tl) in rows:
+            f = fams.setdefault(fid, {
+                "family_id": fid,
+                "family_name": fname or flabel or f"famille {fid}",
+                "family_label": flabel,
+                "clusters": {},
+            })
+            c = f["clusters"].setdefault(cid, {
+                "cluster_id": cid, "top_terms": tterms, "templates": [],
+            })
+            c["templates"].append({
+                "template_id": tid, "template": tpl, "component": comp,
+                "cnt": cnt, "labeled_cnt": lc, "top_label": tl,
+            })
+        out = []
+        for f in fams.values():
+            cl = sorted(f["clusters"].values(),
+                        key=lambda c: -sum(t["cnt"] or 0
+                                           for t in c["templates"]))
+            f["clusters"] = cl
+            f["n_templates"] = sum(len(c["templates"]) for c in cl)
+            f["total_cnt"] = sum(t["cnt"] or 0 for c in cl
+                                 for t in c["templates"])
+            out.append(f)
+        out.sort(key=lambda f: -f["total_cnt"])
+        return {"families": out}
+    return _json_cached(("resp:ia-families",
+                         request.query_string.decode()), 300, _compute)
+
+
+@app.route("/api/ia/eval")
+def api_ia_eval():
+    """Métriques réelles lues depuis les metrics.json du dépôt."""
+    files = {
+        "anomaly": "ml/anomaly/metrics.json",
+        "clustering": "ml/clustering/metrics.json",
+        "families": "ml/clustering/families_metrics.json",
+        "assistant_eval": "ml/assistant/eval_results.json",
+        "assistant_holdout": "ml/assistant/eval_holdout_results.json",
+    }
+    out = {}
+    for key, rel in files.items():
+        path = os.path.join(REPO_ROOT, rel)
+        if os.path.exists(path):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    out[key] = json.load(f)
+            except Exception:
+                out[key] = None
+        else:
+            out[key] = None
+    return jsonify(out)
+
+
 @app.route("/")
 def index():
     return send_from_directory(app.static_folder, "index.html")

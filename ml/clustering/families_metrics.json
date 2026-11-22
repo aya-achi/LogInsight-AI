@@ -156,8 +156,8 @@
       "labeled_cnt": 32553,
       "family_label": "failed, training, got, wanted",
       "labeled_share": 0.575772047118752,
-      "family_name": "Échecs d'accès et de montage",
-      "family_description": "Ces logs signalent des échecs lors du montage de systèmes de fichiers, des connexions, des changements de répertoire et des entraînements de liens, souvent avec des messages d'erreur tels que « failed », « Permission denied », ou des incohérences « wanted/got »."
+      "family_name": "Échecs de montage et accès fichiers",
+      "family_description": "Echecs de montage Lustre/NFS, erreurs ciod chdir (Permission denied, No such file or directory) et echecs d'entrainement de liens rts (link training failed, wanted/got). Label dominant KERNMNTF."
     },
     {
       "family_id": 1,

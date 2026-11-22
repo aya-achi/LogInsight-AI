@@ -35,6 +35,9 @@
       <button class="nav-btn" data-view="streaming">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 8-6-16-3 8H2"/></svg>
         Streaming Monitor</button>
+      <button class="nav-btn" data-view="ia">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l2.4 6.9L21 11l-6.6 2.1L12 20l-2.4-6.9L3 11l6.6-2.1L12 2z"/></svg>
+        IA</button>
     </nav>
     <div class="sidebar-foot" id="health-pill">connexion…</div>
   </aside>
@@ -311,6 +314,92 @@
             <tbody></tbody>
           </table></div>
           <div class="state" id="sm-logs-state"></div>
+        </div>
+      </section>
+
+      <!-- IA -->
+      <section class="view" id="view-ia">
+        <div class="ia-tabs">
+          <button class="ia-tab active" data-it="anomalies">Anomalies</button>
+          <button class="ia-tab" data-it="incidents">Incidents</button>
+          <button class="ia-tab" data-it="families">Explorateur</button>
+          <button class="ia-tab" data-it="assistant">Assistant</button>
+          <button class="ia-tab" data-it="eval">Évaluation</button>
+        </div>
+
+        <!-- Anomalies -->
+        <div class="ia-pane" id="ia-pane-anomalies">
+          <div class="card">
+            <div class="table-head">
+              <h2>Frise des anomalies <span class="muted">— anomaly_score par minute active (IsolationForest, expérimental)</span></h2>
+              <div class="ia-filters">
+                <label>Du <input type="date" id="ia-from"></label>
+                <label>Au <input type="date" id="ia-to"></label>
+                <button id="ia-apply" class="btn primary" style="height:32px;">Appliquer</button>
+              </div>
+            </div>
+            <div class="ia-legend">
+              <span><i class="dot none"></i>pas d'alerte</span>
+              <span><i class="dot fatal"></i>règle FATAL</span>
+              <span><i class="dot if"></i>IF seule</span>
+              <span><i class="dot both"></i>les deux</span>
+            </div>
+            <div class="chart-box" style="height:280px;"><canvas id="ia-chart"></canvas></div>
+            <div class="empty-note">Cliquer sur une minute pour afficher le détail et le top 5 des templates.</div>
+          </div>
+          <div class="card" id="ia-minute-card" hidden>
+            <h2>Détail de la minute <span class="muted" id="ia-minute-ts"></span></h2>
+            <div id="ia-minute-info" class="quality-block"></div>
+            <div class="table-wrap" style="max-height:260px;"><table id="ia-minute-tpl">
+              <thead><tr><th>Template</th><th>Composant</th><th>Occurrences</th><th>Famille</th></tr></thead>
+              <tbody></tbody>
+            </table></div>
+          </div>
+        </div>
+
+        <!-- Incidents -->
+        <div class="ia-pane" id="ia-pane-incidents" hidden>
+          <div class="card">
+            <div class="table-head">
+              <h2>Incidents <span class="muted">— alertes regroupées, minutes consécutives (écart ≤ 2 min)</span></h2>
+              <button id="ia-inc-reload" class="btn ghost" style="height:32px;">Actualiser</button>
+            </div>
+            <div class="table-wrap"><table id="ia-inc-table">
+              <thead><tr><th>Début</th><th>Fin</th><th>Minutes</th><th>Lignes</th><th>Source</th><th>Famille dominante</th></tr></thead>
+              <tbody></tbody>
+            </table></div>
+            <div class="state" id="ia-inc-state"></div>
+          </div>
+        </div>
+
+        <!-- Explorateur familles -->
+        <div class="ia-pane" id="ia-pane-families" hidden>
+          <div class="card">
+            <div class="table-head">
+              <h2>Templates &amp; familles <span class="muted" id="ia-fam-count"></span></h2>
+              <input type="text" id="ia-fam-q" placeholder="Rechercher un template, une famille…" style="height:32px;min-width:260px;">
+            </div>
+            <div id="ia-fam-tree" class="ia-tree"></div>
+            <div class="state" id="ia-fam-state"></div>
+          </div>
+        </div>
+
+        <!-- Assistant -->
+        <div class="ia-pane" id="ia-pane-assistant" hidden>
+          <div class="card">
+            <h2>Assistant logs <span class="muted">— questions en langage naturel → SQL validé (Groq)</span></h2>
+            <div class="ia-ask">
+              <input type="text" id="ia-q" placeholder="Ex : Quel est le template le plus fréquent ?">
+              <button id="ia-ask" class="btn primary">Demander</button>
+            </div>
+            <div id="ia-answer" class="ia-answer" hidden></div>
+            <div class="empty-note">Réponses expérimentales : chaque chiffre est vérifié contre les sorties SQL ; les requêtes sont limitées aux tables autorisées.</div>
+          </div>
+        </div>
+
+        <!-- Évaluation -->
+        <div class="ia-pane" id="ia-pane-eval" hidden>
+          <div class="grid-2" id="ia-eval-cards"></div>
         </div>
       </section>
     </main>

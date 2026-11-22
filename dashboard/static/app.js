@@ -1130,5 +1130,388 @@ window.addEventListener("resize", () => {
 (async function init() {
   await Promise.allSettled([loadMeta(), loadOptions(), loadHealth()]);
   syncFilterInputs();
-  await loadOverview();
+  const h = (location.hash || "").slice(1);
+  const [hv, ht] = h.split("/");
+  if (hv === "ia") {
+    window.__iaTab = ht;
+    switchView("ia");
+  } else if (hv) {
+    switchView(hv);
+  } else {
+    await loadOverview();
+  }
 })();
+
+/* ---------------- IA view ---------------- */
+
+const ia = { tab: "anomalies", points: [], famData: null, famLoaded: false };
+
+const IA_ALERT_COLOR = { none: "#D7DCEF", fatal: "#E0604F", if: "#F2A93B", both: "#9B8AFB" };
+const IA_ALERT_LABEL = { none: "—", fatal: "FATAL", if: "IF", both: "les deux" };
+
+const IA_TABS = ["anomalies", "incidents", "families", "assistant", "eval"];
+
+function loadIA() {
+  if (window.__iaTab && IA_TABS.includes(window.__iaTab)) {
+    ia.tab = window.__iaTab;
+    window.__iaTab = null;
+  }
+  history.replaceState(null, "", "#ia/" + ia.tab);
+  document.querySelectorAll(".ia-tab").forEach((b) =>
+    b.classList.toggle("active", b.dataset.it === ia.tab));
+  document.querySelectorAll(".ia-pane").forEach((p) =>
+    p.hidden = p.id !== "ia-pane-" + ia.tab);
+  ({ anomalies: iaLoadAnomalies, incidents: iaLoadIncidents,
+     families: iaLoadFamilies, assistant: iaLoadAssistant,
+     eval: iaLoadEval })[ia.tab]().catch((e) => toast(e.message));
+}
+
+/* ---- anomalies : frise + détail minute ---- */
+
+async function iaLoadAnomalies() {
+  const params = {};
+  const f = $("ia-from").value, t = $("ia-to").value;
+  if (f) params.from = f;
+  if (t) params.to = t;
+  chartState("ia-chart", "loading");
+  try {
+    const d = obj(await api("/api/ia/anomalies", params));
+    ia.points = arr(d.points);
+    iaDrawChart();
+    if (!ia.points.length)
+      chartState("ia-chart", "empty", "Aucune minute active sur cette période.");
+  } catch (e) {
+    chartState("ia-chart", "error", e.message, iaLoadAnomalies);
+  }
+}
+
+function iaDrawChart() {
+  const canvas = $("ia-chart");
+  const m = chartCtx(canvas);
+  if (!m) { requestAnimationFrame(iaDrawChart); return; }
+  const { ctx, w, h } = m;
+  ctx.clearRect(0, 0, w, h);
+  const pts = ia.points;
+  if (!pts.length) { chartState("ia-chart", "empty"); return; }
+  chartState("ia-chart", null);
+  const padL = 52, padR = 14, padT = 16, padB = 30;
+  const iw = w - padL - padR, ih = h - padT - padB;
+  const max = niceMax(Math.max(...pts.map((p) => p.score || 0), 0.01));
+  const n = pts.length;
+  // downsample à ~1400 barres : on garde le max score et l'alerte
+  // prioritaire (both > fatal > if > none)
+  const NB = Math.min(n, 1400);
+  const buckets = [];
+  const per = Math.ceil(n / NB);
+  const rank = { none: 0, if: 1, fatal: 2, both: 3 };
+  for (let i = 0; i < n; i += per) {
+    const slice = pts.slice(i, Math.min(i + per, n));
+    let best = slice[0];
+    for (const p of slice) {
+      if ((p.score || 0) > (best.score || 0) ||
+          (rank[p.alert] > rank[best.alert] &&
+           (p.score || 0) >= (best.score || 0) * 0.5)) best = p;
+    }
+    buckets.push(best);
+  }
+  const slot = iw / buckets.length;
+  const bw = Math.max(1, slot * 0.7);
+  drawGrid(ctx, w, h, padL, padR, padT, padB, max);
+  ctx.fillStyle = "#67718F";
+  ctx.font = "10.5px Inter, sans-serif";
+  const step = Math.max(1, Math.ceil(buckets.length / 8));
+  buckets.forEach((p, i) => {
+    if (i % step) return;
+    const lbl = String(p.t || "").slice(5, 16).replace("T", " ");
+    ctx.save(); ctx.translate(padL + i * slot + bw / 2, h - 10);
+    ctx.rotate(-0.6); ctx.fillText(lbl, 0, 0); ctx.restore();
+  });
+  canvas._buckets = buckets;
+  canvas._geom = { padL, slot, bw, ih, padT, max, per };
+  buckets.forEach((p, i) => {
+    const bh = ((p.score || 0) / max) * ih;
+    const bx = padL + i * slot + (slot - bw) / 2;
+    const by = padT + ih - Math.max(bh, p.alert !== "none" ? 2 : 0);
+    ctx.fillStyle = IA_ALERT_COLOR[p.alert] || IA_ALERT_COLOR.none;
+    ctx.fillRect(bx, by, bw, Math.max(bh, 1));
+  });
+  const tip = getTip(canvas);
+  canvas.onmousemove = (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const idx = Math.floor((mx - padL) / slot);
+    const p = buckets[idx];
+    if (p && idx >= 0 && idx < buckets.length) {
+      tip.style.display = "block";
+      tip.style.left = Math.min(padL + idx * slot, w - 190) + "px";
+      tip.style.top = "8px";
+      tip.innerHTML = `<b>${esc(String(p.t).slice(0, 19).replace("T", " "))}</b><br>` +
+        `score ${Number(p.score).toFixed(4)} — ${IA_ALERT_LABEL[p.alert]}<br>` +
+        `${fmt(p.total)} lignes`;
+      canvas.style.cursor = "pointer";
+    } else { tip.style.display = "none"; canvas.style.cursor = "default"; }
+  };
+  canvas.onclick = (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const idx = Math.floor((mx - padL) / slot);
+    const p = buckets[idx];
+    if (p) iaShowMinute(p.t);
+  };
+  canvas.onmouseleave = () => { tip.style.display = "none"; };
+}
+
+async function iaShowMinute(ts) {
+  const card = $("ia-minute-card");
+  card.hidden = false;
+  $("ia-minute-ts").textContent = String(ts).slice(0, 19).replace("T", " ");
+  $("ia-minute-info").innerHTML =
+    `<div class="state show"><div class="spinner"></div>Chargement…</div>`;
+  const tb = document.querySelector("#ia-minute-tpl tbody");
+  tb.innerHTML = "";
+  try {
+    const d = obj(await api("/api/ia/minute", { ts }));
+    const alertBadge = {
+      fatal: `<span class="badge err">règle FATAL</span>`,
+      if: `<span class="badge warn">IF seule</span>`,
+      both: `<span class="badge lbl">les deux</span>`,
+      none: `<span class="badge dim">aucune</span>`,
+    }[d.alert] || "";
+    $("ia-minute-info").innerHTML = [
+      `<div class="qrow"><span class="k">Alerte</span><span class="v">${alertBadge}</span></div>`,
+      `<div class="qrow"><span class="k">Total lignes</span><span class="v">${fmt(d.total)}</span></div>`,
+      `<div class="qrow"><span class="k">Part FATAL</span><span class="v">${rateStr((d.fatal_part || 0) * 100)}</span></div>`,
+      `<div class="qrow"><span class="k">Part ERROR</span><span class="v">${rateStr((d.error_part || 0) * 100)}</span></div>`,
+      `<div class="qrow"><span class="k">anomaly_score</span><span class="v">${Number(d.anomaly_score || 0).toFixed(4)}</span></div>`,
+      `<div class="qrow"><span class="k">Split</span><span class="v">${esc(d.split || "–")}</span></div>`,
+      `<div class="qrow"><span class="k">Événement étiqueté</span><span class="v">${d.has_label_event ? "oui" : "non"}</span></div>`,
+    ].join("");
+    const tpls = arr(d.top_templates);
+    tb.innerHTML = tpls.length ? tpls.map((t) => {
+      const tt = obj(t);
+      return `<tr><td class="content-cell">${esc(tt.template)}</td>` +
+        `<td>${esc(tt.component)}</td><td>${fmt(tt.cnt)}</td>` +
+        `<td>${esc(tt.family || "–")}</td></tr>`;
+    }).join("") : `<tr><td colspan="4" class="empty-note">Aucun template (table minute_templates pas encore disponible).</td></tr>`;
+  } catch (e) {
+    $("ia-minute-info").innerHTML =
+      `<div class="state show error">Erreur : ${esc(e.message)}</div>`;
+  }
+}
+
+/* ---- incidents ---- */
+
+async function iaLoadIncidents() {
+  const st = $("ia-inc-state");
+  const tb = document.querySelector("#ia-inc-table tbody");
+  stateMsg(st, true);
+  tb.innerHTML = "";
+  try {
+    const d = obj(await api("/api/ia/incidents"));
+    const inc = arr(d.incidents);
+    if (!inc.length) { stateMsg(st, false, null, true, "Aucun incident."); return; }
+    stateMsg(st, false);
+    const srcBadge = { fatal: `<span class="badge err">règle FATAL</span>`,
+                       if: `<span class="badge warn">IF seule</span>`,
+                       both: `<span class="badge lbl">les deux</span>` };
+    tb.innerHTML = inc.map((i) => {
+      const ii = obj(i);
+      return `<tr><td>${esc(String(ii.start || "").slice(0, 19).replace("T", " "))}</td>` +
+        `<td>${esc(String(ii.end || "").slice(0, 19).replace("T", " "))}</td>` +
+        `<td>${fmt(ii.minutes)}</td><td>${fmt(ii.total_lines)}</td>` +
+        `<td>${srcBadge[ii.source] || esc(ii.source)}</td>` +
+        `<td>${esc(ii.dominant_family || "–")}</td></tr>`;
+    }).join("");
+  } catch (e) { stateMsg(st, false, e.message); }
+}
+
+/* ---- explorateur familles ---- */
+
+async function iaLoadFamilies() {
+  const st = $("ia-fam-state");
+  const tree = $("ia-fam-tree");
+  if (!ia.famLoaded) {
+    stateMsg(st, true);
+    tree.innerHTML = "";
+    try {
+      const d = obj(await api("/api/ia/families"));
+      ia.famData = arr(d.families);
+      ia.famLoaded = true;
+      $("ia-fam-count").textContent =
+        `— ${ia.famData.length} familles, ` +
+        `${ia.famData.reduce((a, f) => a + (f.n_templates || 0), 0)} templates`;
+    } catch (e) {
+      stateMsg(st, false, e.message);
+      return;
+    }
+  }
+  stateMsg(st, false);
+  iaRenderFamilies($("ia-fam-q").value.trim().toLowerCase());
+}
+
+function iaRenderFamilies(q) {
+  const tree = $("ia-fam-tree");
+  const fams = ia.famData || [];
+  const html = [];
+  for (const f of fams) {
+    const fo = obj(f);
+    const famName = (fo.family_name || "").toLowerCase();
+    const famLabel = (fo.family_label || "").toLowerCase();
+    const clusters = arr(fo.clusters).map((c) => {
+      const co = obj(c);
+      const all = arr(co.templates);
+      const tpls = all.filter((t) => {
+        if (!q) return true;
+        const tt = obj(t);
+        return (tt.template || "").toLowerCase().includes(q) ||
+               famName.includes(q) || famLabel.includes(q) ||
+               (co.top_terms || "").toLowerCase().includes(q);
+      });
+      if (q && !tpls.length &&
+          !(famName.includes(q) || famLabel.includes(q))) return "";
+      const shown = q ? tpls : all;
+      const rows = shown.map((t) => {
+        const tt = obj(t);
+        const lab = tt.labeled_cnt
+          ? pctStr(tt.labeled_cnt, tt.cnt) : "–";
+        return `<tr><td class="content-cell">${esc(tt.template)}</td>` +
+          `<td>${esc(tt.component)}</td><td>${fmt(tt.cnt)}</td>` +
+          `<td>${esc(tt.top_label || "–")}</td><td>${lab}</td></tr>`;
+      }).join("");
+      return `<details class="ia-cluster"><summary>` +
+        `cluster ${esc(co.cluster_id)} — ${esc(co.top_terms || "")} ` +
+        `<span class="muted">(${all.length} templates)</span></summary>` +
+        `<table><thead><tr><th>Template</th><th>Composant</th>` +
+        `<th>Lignes</th><th>Label</th><th>% étiqueté</th></tr></thead>` +
+        `<tbody>${rows}</tbody></table></details>`;
+    }).filter(Boolean).join("");
+    if (q && !clusters) continue;
+    html.push(`<details class="ia-family" open>` +
+      `<summary><b>${esc(fo.family_name || "")}</b> ` +
+      `<span class="muted">${fmt(fo.total_cnt)} lignes — ` +
+      `${fo.n_templates} templates</span></summary>` +
+      `<div class="ia-family-desc muted">${esc(fo.family_label || "")}</div>` +
+      clusters + `</details>`);
+  }
+  tree.innerHTML = html.join("") ||
+    `<div class="empty-note">Aucun résultat pour « ${esc(q)} ».</div>`;
+}
+
+/* ---- assistant ---- */
+
+async function iaAsk() {
+  const q = $("ia-q").value.trim();
+  if (!q) return;
+  const btn = $("ia-ask");
+  const box = $("ia-answer");
+  btn.disabled = true;
+  box.hidden = false;
+  box.innerHTML = `<div class="state show"><div class="spinner"></div>` +
+    `Question en cours — retrieval + SQL + réponse (peut prendre ~30 s)…</div>`;
+  try {
+    const r = await fetch("/api/assistant", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: q }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+    const badge = d.verified
+      ? `<span class="badge run">vérifié</span>`
+      : `<span class="badge err">non vérifié</span>`;
+    box.innerHTML =
+      `<div class="ia-answer-text">${esc(d.answer || "")}</div>` +
+      `<div class="ia-answer-meta">${badge} ` +
+      `<span class="muted">${esc(d.elapsed_s)} s — modèle ${esc(d.model || "?")}</span></div>` +
+      (d.sql ? `<div class="ia-sql"><span class="muted">SQL exécuté :</span><br>` +
+        `<code>${esc(d.sql)}</code></div>` : "") +
+      (d.sql_error ? `<div class="state show error">${esc(d.sql_error)}</div>` : "");
+  } catch (e) {
+    const msg = /429|rate.?limit/i.test(e.message)
+      ? "Limite de requêtes Groq atteinte — réessayez dans quelques instants."
+      : "Erreur : " + e.message;
+    box.innerHTML = `<div class="state show error">${esc(msg)}</div>`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function iaLoadAssistant() { /* rien à charger avant la question */ }
+
+/* ---- évaluation ---- */
+
+async function iaLoadEval() {
+  const cards = $("ia-eval-cards");
+  cards.innerHTML = `<div class="card"><div class="state show">` +
+    `<div class="spinner"></div>Chargement des métriques…</div></div>`;
+  try {
+    const d = obj(await api("/api/ia/eval"));
+    const html = [];
+    const an = obj(d.anomaly);
+    if (Object.keys(an).length) {
+      const ifm = obj(an.isolation_forest);
+      const te = obj(ifm.test_metrics || ifm);
+      const hyb = obj(an.hybrid);
+      const cfg = obj(an.config);
+      const bl = obj(an.baselines);
+      const blFatal = obj(bl.fatal_ratio_gt_0);
+      html.push(`<div class="card"><h2>IsolationForest <span class="muted">— expérimental</span></h2>
+        <div class="qrow"><span class="k">Précision (test)</span><span class="v">${fmtPct(te.precision)}</span></div>
+        <div class="qrow"><span class="k">Rappel (test)</span><span class="v">${fmtPct(te.recall)}</span></div>
+        <div class="qrow"><span class="k">F1 (test)</span><span class="v">${fmtPct(te.f1)}</span></div>
+        <div class="qrow"><span class="k">ROC-AUC</span><span class="v">${fmtNum(te.roc_auc)}</span></div>
+        <div class="qrow"><span class="k">PR-AUC</span><span class="v">${fmtNum(te.pr_auc)}</span></div>
+        <div class="qrow"><span class="k">P@50 / P@100</span><span class="v">${fmtPct(te.precision_at_50)} / ${fmtPct(te.precision_at_100)}</span></div>
+        <div class="qrow"><span class="k">Seuil F1 (validation)</span><span class="v">${fmtNum(cfg.threshold)}</span></div>
+        <div class="qrow"><span class="k">Hybride F1</span><span class="v">${fmtPct(hyb.f1)}</span></div>
+        <div class="qrow"><span class="k">Baseline fatal_ratio F1</span><span class="v">${fmtPct(blFatal.f1)}</span></div>
+        <div class="muted" style="margin-top:8px">Vérité terrain = labels BGL (bruités) — pas une validation production.</div></div>`);
+    }
+    const cl = obj(d.clustering);
+    if (Object.keys(cl).length) {
+      const le = obj(cl.labeled_eval);
+      html.push(`<div class="card"><h2>Templates &amp; clusters <span class="muted">— Drain3 + KMeans</span></h2>
+        <div class="qrow"><span class="k">Templates</span><span class="v">${fmt(cl.n_templates)}</span></div>
+        <div class="qrow"><span class="k">k retenu / silhouette</span><span class="v">${fmt(cl.k_selected)} / ${fmtNum(cl.silhouette)}</span></div>
+        <div class="qrow"><span class="k">Pureté (lignes étiquetées)</span><span class="v">${fmtPct(le.purity_weighted)}</span></div>
+        <div class="qrow"><span class="k">NMI</span><span class="v">${fmtNum(le.nmi)}</span></div></div>`);
+    }
+    const ae = obj(d.assistant_eval);
+    const ah = obj(d.assistant_holdout);
+    if (Object.keys(ae).length || Object.keys(ah).length) {
+      html.push(`<div class="card"><h2>Assistant <span class="muted">— évaluation réelle</span></h2>
+        <div class="qrow"><span class="k">Exactitude (jeu initial)</span><span class="v">${fmtPct(ae.exact_accuracy)}</span></div>
+        <div class="qrow"><span class="k">Non vérifiées</span><span class="v">${fmt(ae.unverified_count)}</span></div>
+        <div class="qrow"><span class="k">Holdout — exactitude moyenne</span><span class="v">${fmtPct(ah.mean_exact_accuracy)}</span></div>
+        <div class="qrow"><span class="k">Holdout — 3/3 justes</span><span class="v">${fmt(ah.questions_exact_3of3)} / ${fmt(ah.n_questions)}</span></div>
+        <div class="qrow"><span class="k">Holdout — non vérifiées</span><span class="v">${fmt(ah.unverified_answers)} / ${fmt((ah.n_questions || 0) * (ah.reps || 1))}</span></div></div>`);
+    }
+    cards.innerHTML = html.join("") ||
+      `<div class="card"><div class="empty-note">Aucune métrique disponible.</div></div>`;
+  } catch (e) {
+    cards.innerHTML = `<div class="card"><div class="state show error">` +
+      `Erreur : ${esc(e.message)}</div></div>`;
+  }
+}
+
+function fmtPct(v) {
+  if (v == null) return "–";
+  return (Number(v) * 100).toLocaleString("fr-FR",
+    { maximumFractionDigits: 4 }) + " %";
+}
+function fmtNum(v) {
+  if (v == null) return "–";
+  return Number(v).toLocaleString("fr-FR", { maximumFractionDigits: 4 });
+}
+
+/* ---- wiring ---- */
+
+document.querySelectorAll(".ia-tab").forEach((b) =>
+  b.addEventListener("click", () => { ia.tab = b.dataset.it; loadIA(); }));
+$("ia-apply").addEventListener("click", iaLoadAnomalies);
+$("ia-inc-reload").addEventListener("click", iaLoadIncidents);
+$("ia-fam-q").addEventListener("input", () =>
+  iaRenderFamilies($("ia-fam-q").value.trim().toLowerCase()));
+$("ia-ask").addEventListener("click", iaAsk);
+$("ia-q").addEventListener("keydown", (e) => { if (e.key === "Enter") iaAsk(); });
+loaders.ia = loadIA;

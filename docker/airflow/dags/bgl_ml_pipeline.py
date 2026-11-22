@@ -72,5 +72,14 @@ with DAG(
         env=ML_ENV,
     )
 
+    build_minute_templates = BashOperator(
+        task_id="build_minute_templates",
+        bash_command=(
+            "python /opt/airflow/ml/templates/minute_templates.py"
+        ),
+        env=ML_ENV,
+    )
+
     extract_features >> train_score_iforest >> refresh_impala
     build_templates >> cluster_templates >> refresh_templates
+    build_templates >> build_minute_templates
