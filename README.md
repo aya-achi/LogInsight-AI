@@ -22,7 +22,7 @@ Spark SQL) → agrégats HDFS → `REFRESH` Impala.
 
 - Ingérer un flux de logs à haute cadence sans perte ;
 - Parser des lignes hétérogènes (format 10 champs, contenu libre,
-  lignes de continuation) ;
+  enregistrements sans message) ;
 - Stocker en colonnes (Parquet) avec table Impala partitionnée ;
 - Exposer des requêtes SQL analytiques massives (Impala) ;
 - Orchestrer le batch via Airflow et visualiser via un dashboard fiable —
@@ -32,9 +32,15 @@ Spark SQL) → agrégats HDFS → `REFRESH` Impala.
 
 - `data/raw/BGL.log` : 4 747 963 lignes, format à 10 champs
   (`label epoch date node time node_repeat type component level content`).
-- 4 713 493 lignes parsées (99,27 %) ; **34 470 lignes de continuation**
-  non parsées (`is_parsed=false`, conservées dans `raw_log` — ce ne sont
-  pas des erreurs, mais des en-têtes tronqués du dataset).
+- 4 713 493 lignes parsées (99,27 %) ; **34 470 lignes non parsées**
+  (`is_parsed=false`, conservées dans `raw_log`). Toutes sont des
+  enregistrements BGL complets **sans message** : 9 champs, le champ
+  `content` est vide alors que le parseur en exige 10 avec un contenu non
+  vide. Ce ne sont ni des erreurs de format ni des lignes de continuation
+  (vérifié dans Impala : 34 470 / 34 470 correspondent à l'en-tête BGL
+  complet suivi d'un message vide).
+- 316 lignes parsées ont des champs décalés (niveau hors référentiel BGL :
+  `Kill` 306, `microseconds` 4, `single` 4, `0x00544eb8,` 2).
 - Période événementielle : 2005.06.03 → 2006.01.04 (215 dates).
 - `kafka_timestamp` = heure d'ingestion (2026) ≠ `time`/`date` = événement
   (2005-2006) : la distinction est préservée dans les requêtes et l'UI.
@@ -216,7 +222,7 @@ python app.py   # → http://localhost:5000
 | Table | Contenu | Lignes |
 |---|---|---|
 | `bgl.logs_full` | dataset complet, **LOCATION parquet_v2** | 4 747 963 |
-| `bgl.logs_full_partitioned` | partitionnée par `pdate`, flux live v2 | 4 747 963 |
+| `bgl.logs_full_partitioned` | instantané partitionné par `pdate` | 4 747 963 |
 | `bgl.log_windows` | COUNT par fenêtre 1 min × level × component | granulaire |
 
 DDL : `sql/tables/*.sql` ; requêtes métier : `sql/queries/analytics.sql`.
@@ -225,7 +231,7 @@ DDL : `sql/tables/*.sql` ; requêtes métier : `sql/queries/analytics.sql`.
 
 - `PARTITIONED BY (pdate STRING)` — `pdate = COALESCE(date, '(null)')`.
 - **216 partitions de données** : 215 dates + `(null)` (34 470
-  continuations).
+  enregistrements sans message).
 - `SHOW PARTITIONS` renvoie **217 lignes** : les 216 partitions plus la
   ligne de total Impala (`pdate='Total'`, 4 747 963 lignes). Ce n'est
   pas une 217ᵉ partition HDFS. Sur HDFS on voit 216 répertoires `pdate=*`

@@ -24,17 +24,36 @@ function rateStr(rate) {
   return Number(rate).toLocaleString("fr-FR", { maximumFractionDigits: 3 }) + " %";
 }
 
+/* Event time stored as « 2005-06-03-15.42.50.363779 » → « 2005-06-03 15:42:50 ». */
+function fmtEventTime(t) {
+  const m = String(t ?? "").match(/^(\d{4}-\d{2}-\d{2})-(\d{2})\.(\d{2})\.(\d{2})/);
+  return m ? `${m[1]} ${m[2]}:${m[3]}:${m[4]}` : String(t ?? "");
+}
+const fmtDec = (v, d = 2) => (v == null ? "–" :
+  Number(v).toLocaleString("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d }));
+
+/* Référentiel des niveaux BGL (même liste que le backend). */
+const BGL_LEVELS = ["INFO", "WARNING", "SEVERE", "ERROR", "FATAL", "FAILURE"];
+
+/* Libellés lisibles pour les valeurs spéciales des répartitions. */
+function catLabel(name) {
+  if (name === "<null>" || name === "<non parsé>") return "absent (ligne non parsée)";
+  if (name === "NULL") return "NULL (texte du log)";
+  if (name === "<non étiqueté>") return "non étiqueté (« - »)";
+  return name;
+}
+
 const PALETTE = ["#7651E8", "#79A9F5", "#2FA97C", "#F2A93B", "#E0604F", "#9B8AFB", "#56C6D8", "#E58BB1"];
 const SEV_COLOR = { INFO: "#2FA97C", WARNING: "#F2A93B", ERROR: "#E58BB1", FATAL: "#E0604F" };
 
 /* ---------------- global state ---------------- */
 
 const state = {
-  filters: { table: "bgl.logs_full", q: "", level: "", component: "", node: "",
-             label: "", parsed: "", from: "", to: "" },
+  filters: { table: "bgl.logs_full", q: "", level: "", component: "", type: "",
+             node: "", label: "", parsed: "", from: "", to: "", efrom: "", eto: "" },
   view: "overview",
   page: 1, size: 50, sort: "time", dir: "desc",
-  ovInterval: "day", anInterval: "day",
+  ovInterval: "day", anInterval: "day", anSplit: "total", anHidden: new Set(),
 };
 
 function filterQS(extra = {}) {
@@ -180,7 +199,7 @@ async function loadOptions() {
     };
     fill("f-level", "level", "Tous niveaux");
     fill("f-component", "component", "Tous composants");
-    fill("f-node", "node", "Tous nœuds");
+    fill("f-type", "type", "Tous types");
     const lsel = $("f-label");
     if (lsel && Array.isArray(d.label)) {
       lsel.innerHTML = `<option value="">Toutes étiquettes</option><option value="unlabeled">Non étiquetées (-)</option>` +
@@ -190,7 +209,7 @@ async function loadOptions() {
   } catch (e) {
     // never leave silently-empty selects: offer an explicit retry option
     toast("Options de filtres indisponibles : " + e.message);
-    ["f-level", "f-component", "f-node", "f-label"].forEach((id) => {
+    ["f-level", "f-component", "f-type", "f-label"].forEach((id) => {
       const sel = $(id);
       if (sel) sel.innerHTML =
         `<option value="__retry">⚠ chargement impossible — sélectionner pour réessayer</option>`;
@@ -214,26 +233,6 @@ function chartCtx(canvas) {
   const ctx = canvas.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   return { ctx, w, h };
-}
-
-/* Word-wrap a category label into at most 2 lines of ~maxChars. */
-function wrapLabel(text, maxChars) {
-  text = String(text ?? "");
-  if (text.length <= maxChars) return [text];
-  const words = text.split(" ");
-  const lines = [];
-  let cur = "";
-  for (const w of words) {
-    const cand = (cur + " " + w).trim();
-    if (cand.length <= maxChars) cur = cand;
-    else { if (cur) lines.push(cur); cur = w; }
-  }
-  if (cur) lines.push(cur);
-  if (lines.length > 2) {
-    lines.length = 2;
-    if (lines[1].length > maxChars - 1) lines[1] = lines[1].slice(0, maxChars - 1) + "…";
-  }
-  return lines;
 }
 
 /* Bucket labels for the volume charts: « 2005-07-01 » → « 01/07 »,
@@ -272,7 +271,10 @@ function drawGrid(ctx, w, h, padL, padR, padT, padB, max) {
     const gy = padT + (ih * g) / 4;
     ctx.strokeStyle = "#EDF0F8";
     ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(w - padR, gy); ctx.stroke();
-    ctx.fillText(Math.round(max * (1 - g / 4)).toLocaleString("fr-FR"), 6, gy + 3.5);
+    const v = max * (1 - g / 4);
+    // petites échelles : décimales, pour ne pas afficher « 1, 1, 1, 0, 0 »
+    const digits = max >= 20 ? 0 : max >= 2 ? 1 : 2;
+    ctx.fillText(v.toLocaleString("fr-FR", { maximumFractionDigits: digits }), 6, gy + 3.5);
   }
 }
 
@@ -355,72 +357,9 @@ function drawLine(canvas, points, labelFn) {
   return true;
 }
 
-/* Vertical bars (severity) — click → filter */
-function drawBars(canvas, data, onPick) {
-  const m = chartCtx(canvas);
-  if (!m) return false;
-  const { ctx, w, h } = m;
-  const tip = getTip(canvas);
-  ctx.clearRect(0, 0, w, h);
-  if (!data.length) { tip.style.display = "none"; return true; }
-  const padL = 52, padR = 14, padT = 16, padB = 42;
-  const iw = w - padL - padR, ih = h - padT - padB;
-  const max = niceMax(Math.max(...data.map((d) => d.count || 0), 1));
-  const n = data.length;
-  const slot = iw / n;
-  const bw = Math.min(60, slot * 0.6);
-  const total = data.reduce((a, r) => a + (r.count || 0), 0) || 1;
-  drawGrid(ctx, w, h, padL, padR, padT, padB, max);
-  ctx.textAlign = "center";
-  data.forEach((d, i) => {
-    const bh = ((d.count || 0) / max) * ih;
-    const bx = padL + i * slot + (slot - bw) / 2;
-    const by = padT + ih - bh;
-    const color = SEV_COLOR[d.name] || PALETTE[i % PALETTE.length];
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(bx, by, bw, Math.max(bh, 2), [6, 6, 0, 0]);
-    else ctx.rect(bx, by, bw, Math.max(bh, 2));
-    ctx.fill();
-    ctx.fillStyle = "#67718F";
-    ctx.font = "10.5px Inter, sans-serif";
-    const lines = wrapLabel(d.name, 13);
-    lines.slice(0, 2).forEach((ln, li) => {
-      ctx.fillText(ln, bx + bw / 2, h - 27 + li * 12);
-    });
-  });
-  ctx.textAlign = "left";
-  canvas._bars = data.map((d, i) => ({
-    name: d.name, count: d.count || 0,
-    pct: ((d.count || 0) / total * 100).toFixed(1),
-    x: padL + i * slot, w: slot, slot,
-  }));
-  canvas.onmousemove = (e) => {
-    const rect = canvas.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const idx = Math.floor((mx - padL) / slot);
-    const b = canvas._bars[idx];
-    if (b && mx >= b.x && mx <= b.x + b.slot) {
-      tip.style.display = "block";
-      tip.style.left = Math.min(b.x + 8, w - 170) + "px";
-      tip.style.top = "8px";
-      tip.innerHTML = `<b>${esc(b.name)}</b><br>${fmt(b.count)} logs (${b.pct} %)`;
-      canvas.style.cursor = onPick ? "pointer" : "default";
-    } else { tip.style.display = "none"; canvas.style.cursor = "default"; }
-  };
-  canvas.onclick = (e) => {
-    if (!onPick) return;
-    const rect = canvas.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const idx = Math.floor((mx - padL) / slot);
-    const b = canvas._bars[idx];
-    if (b && mx >= b.x && mx <= b.x + b.slot) onPick(b.name);
-  };
-  canvas.onmouseleave = () => { tip.style.display = "none"; canvas.style.cursor = "default"; };
-  return true;
-}
-
-function renderHBars(elId, rows, onPick) {
+/* Horizontal bars. opts.total → % column ; opts.color(row, i) → bar colour ;
+   row.display / row.note override the visible name ; row.pick=false → not clickable. */
+function renderHBars(elId, rows, onPick, opts = {}) {
   const el = $(elId);
   if (!el) return;
   rows = arr(rows);
@@ -429,15 +368,23 @@ function renderHBars(elId, rows, onPick) {
     return;
   }
   const max = Math.max(...rows.map((r) => r.count || 0), 1);
-  el.innerHTML = rows.map((r, i) => `
-    <div class="hbar" data-name="${esc(r.name)}" ${onPick ? 'data-pick="1"' : ""} title="${fmt(r.count)} logs — cliquer pour filtrer">
-      <div class="name" title="${esc(r.name)}">${esc(r.name)}</div>
-      <div class="track"><div class="fill" style="width:${((r.count || 0) / max) * 100}%;background:${PALETTE[i % PALETTE.length]}"></div></div>
+  el.innerHTML = rows.map((r, i) => {
+    const shown = r.display ?? catLabel(r.name);
+    const color = opts.color ? opts.color(r, i) : PALETTE[i % PALETTE.length];
+    const pickable = onPick && r.pick !== false;
+    return `
+    <div class="hbar" data-name="${esc(r.name)}" ${pickable ? 'data-pick="1" tabindex="0" role="button"' : ""} title="${esc(shown)} — ${fmt(r.count)} lignes${pickable ? " — cliquer pour voir ces logs" : ""}">
+      <div class="name">${esc(shown)}${r.note ? ` <small>${esc(r.note)}</small>` : ""}</div>
+      <div class="track"><div class="fill" style="width:${Math.max(((r.count || 0) / max) * 100, r.count ? 0.4 : 0)}%;background:${color}"></div></div>
       <div class="cnt">${fmt(r.count)}</div>
-    </div>`).join("");
+      ${opts.total ? `<div class="pct">${pctStr(r.count || 0, opts.total)}</div>` : ""}
+    </div>`;
+  }).join("");
   if (onPick) {
-    el.querySelectorAll(".hbar[data-pick]").forEach((row) =>
-      row.addEventListener("click", () => onPick(row.dataset.name)));
+    el.querySelectorAll(".hbar[data-pick]").forEach((row) => {
+      row.addEventListener("click", () => onPick(row.dataset.name));
+      row.addEventListener("keydown", (e) => { if (e.key === "Enter") onPick(row.dataset.name); });
+    });
   }
 }
 
@@ -456,6 +403,32 @@ function drawWhenReady(canvasId, drawFn, data, emptyMsg) {
   requestAnimationFrame(() => attempt(6));
 }
 
+/* Répartition par niveau : barres horizontales lisibles (INFO écrase les
+   autres niveaux sur un histogramme vertical) ; valeurs hors référentiel BGL
+   signalées comme lignes aux champs décalés. */
+function renderSeverity(elId, sev) {
+  const rows = arr(sev).map((d) => ({ name: d.level, count: d.count || 0 }));
+  const total = rows.reduce((a, r) => a + r.count, 0);
+  rows.forEach((r) => {
+    if (r.name !== "<non parsé>" && !BGL_LEVELS.includes(r.name)) {
+      r.note = "hors référentiel";
+    }
+  });
+  renderHBars(elId, rows, (name) => filterAndGoExplorer((f) => {
+    if (name === "<non parsé>") { f.parsed = "false"; f.level = ""; }
+    else { f.level = name; f.parsed = ""; }
+  }), { total, color: (r, i) => SEV_COLOR[r.name] || (r.note ? "#B7BED3" : PALETTE[i % PALETTE.length]) });
+}
+
+/* Filtre correspondant à une catégorie d'une répartition (même colonne). */
+function pickCategory(col, name, f) {
+  if (name === "Autres") return false;
+  if (name === "<null>" || name === "<non parsé>") { f.parsed = "false"; return true; }
+  if (col === "label" && name === "<non étiqueté>") { f.label = "unlabeled"; return true; }
+  f[col] = name;
+  return true;
+}
+
 /* ---------------- filter → explorer navigation ---------------- */
 
 function filterAndGoExplorer(assign) {
@@ -469,6 +442,7 @@ function filterAndGoExplorer(assign) {
 function syncFilterInputs() {
   $("f-level").value = state.filters.level;
   $("f-component").value = state.filters.component;
+  $("f-type").value = state.filters.type;
   $("f-node").value = state.filters.node;
   $("f-label").value = state.filters.label;
   $("f-parsed").value = state.filters.parsed;
@@ -483,9 +457,8 @@ function syncFilterInputs() {
 async function loadOverview() {
   kpiLoading();
   chartState("ov-chart-volume", "loading");
-  chartState("ov-chart-severity", "loading");
-  hbarsLoading("ov-labels");
-  blockLoading("ov-period-info");
+  hbarsLoading("ov-severity");
+  ["ov-quality", "ov-stream", "ov-period-info"].forEach(blockLoading);
   try {
     const o = obj(await api("/api/overview"));
     $("kpi-total").textContent = fmt(o.total);
@@ -496,39 +469,143 @@ async function loadOverview() {
     $("kpi-components").textContent = fmt(o.components);
     kpiDone();
     const nf = Object.keys(obj(o.filters)).length;
+    const other = (o.parse_errors || 0) - (o.unparsed_empty_message || 0);
+    $("ov-quality").innerHTML = [
+      `<div class="qrow"><span class="k">Taux de parsing</span><span class="v">${rateStr(o.parse_rate)}</span></div>`,
+      `<div class="qrow"><span class="k">Non parsées : message vide</span><span class="v">${fmt(o.unparsed_empty_message)}</span></div>`,
+      other > 0 ? `<div class="qrow"><span class="k">Non parsées : autre format</span><span class="v">${fmt(other)}</span></div>` : "",
+      `<div class="qrow"><span class="k">Parsées aux champs décalés</span><span class="v">${fmt(o.parsed_shifted_fields)}</span></div>`,
+      `<div class="qrow"><span class="k">Lignes avec étiquette d'alerte</span><span class="v">${fmt(o.alert_lines)} (${pctStr(o.alert_lines, o.total)})</span></div>`,
+    ].join("");
     $("ov-period-info").innerHTML = `
-      <div class="qrow"><span class="k">Période événementielle</span><span class="v">${esc(o.first_event || "–")} → ${esc(o.last_event || "–")}</span></div>
+      <div class="qrow"><span class="k">Période des événements</span><span class="v">${esc(o.first_event || "–")} → ${esc(o.last_event || "–")}</span></div>
       <div class="qrow"><span class="k">Étiquettes d'alerte distinctes</span><span class="v">${fmt(o.alert_labels)}</span></div>
       <div class="qrow"><span class="k">Source</span><span class="v">${esc(state.filters.table)}</span></div>
       <div class="qrow"><span class="k">Filtres actifs</span><span class="v">${nf}</span></div>`;
   } catch (e) {
     kpiDone();
-    $("ov-period-info").innerHTML = `<div class="state show error">Erreur : ${esc(e.message)}</div>`;
+    ["ov-quality", "ov-period-info"].forEach((id) => {
+      $(id).innerHTML = `<div class="state show error">Erreur : ${esc(e.message)}</div>`;
+    });
     toast("Vue d'ensemble : " + e.message);
   }
-  // charts fetch independently so one failure doesn't blank the others
+  // les blocs se chargent indépendamment : une panne n'efface pas les autres
   api("/api/volume", { interval: state.ovInterval }).then((vol) => {
     const volPts = arr(vol).map((d) => ({ bucket: d.bucket, count: d.count || 0 }));
     drawWhenReady("ov-chart-volume", (c, d) => drawLine(c, d, fmtBucket), volPts);
   }).catch((e) => chartState("ov-chart-volume", "error", e.message, loadOverview));
-  api("/api/severity").then((sev) => {
-    const sevData = arr(sev).map((d) => ({ name: d.level, count: d.count || 0 }));
-    drawWhenReady("ov-chart-severity", (c, d) =>
-      drawBars(c, d, (name) => filterAndGoExplorer((f) => {
-        if (name === "<non parsé>") { f.parsed = "false"; } else { f.level = name; f.parsed = ""; }
-      })), sevData);
-  }).catch((e) => chartState("ov-chart-severity", "error", e.message, loadOverview));
-  api("/api/labels").then((lab) => {
-    renderHBars("ov-labels", arr(lab).map((d) => ({ name: d.name, count: d.count })),
-      (name) => { if (name !== "Autres") filterAndGoExplorer((f) => {
-        if (name === "<non étiqueté>") { f.label = "unlabeled"; }
-        else if (name !== "<non parsé>") { f.label = name; }
-        else { f.parsed = "false"; }
-      }); });
-  }).catch((e) => {
-    const el = $("ov-labels");
-    if (el) el.innerHTML = `<div class="state show error">Erreur : ${esc(e.message)}</div>`;
-  });
+  api("/api/severity").then((sev) => renderSeverity("ov-severity", sev))
+    .catch((e) => { $("ov-severity").innerHTML = `<div class="state show error">Erreur : ${esc(e.message)}</div>`; });
+  api("/api/streaming/status", "").then((d) => {
+    const persisted = obj(d.persisted), kafka = obj(d.kafka);
+    const ck = obj(obj(d.hdfs).checkpoint);
+    const label = { RUNNING: ["en cours", "run"], STOPPED: ["arrêté", "stop"],
+                    UNKNOWN: ["inconnu", "unk"] }[d.consumer_status] || ["inconnu", "unk"];
+    const done = persisted.lag_estimate === 0;
+    $("ov-stream").innerHTML = [
+      `<div class="qrow"><span class="k">Consumer Spark</span><span class="v"><span class="badge ${label[1]}">${label[0]}</span></span></div>`,
+      `<div class="qrow"><span class="k">Messages Kafka</span><span class="v">${kafka.reachable ? fmt(kafka.total_end_offset) : "indisponible"}</span></div>`,
+      `<div class="qrow"><span class="k">Lignes persistées</span><span class="v">${persisted.rows != null ? fmt(persisted.rows) : "indisponible"}</span></div>`,
+      `<div class="qrow"><span class="k">Lag estimé</span><span class="v">${persisted.lag_estimate != null ? fmt(persisted.lag_estimate) : "indisponible"}</span></div>`,
+      `<div class="qrow"><span class="k">Dernier commit</span><span class="v">${esc((ck.last_commit_at || "–").replace("T", " ").slice(0, 16))}</span></div>`,
+      `<p class="note">${done ? "Rejeu historique entièrement persisté (lag 0)." : "Rejeu historique du dataset BGL."}` +
+        `${d.consumer_status === "STOPPED" && done ? " Le consumer n'est pas lancé : aucun message en attente, ce n'est pas une panne." : ""}</p>`,
+    ].join("");
+  }).catch((e) => { $("ov-stream").innerHTML = `<div class="state show error">Streaming indisponible : ${esc(e.message)}</div>`; });
+}
+
+/* Évolution temporelle : total, ou une courbe par niveau (comparaison des
+   tendances). Un clic sur la légende masque/affiche une série. */
+const LEVEL_SERIES_COLOR = { INFO: "#2FA97C", FATAL: "#E0604F", ERROR: "#E58BB1",
+  WARNING: "#F2A93B", SEVERE: "#7651E8", FAILURE: "#56C6D8" };
+
+async function loadAnalyticsVolume() {
+  const legend = $("an-volume-legend");
+  chartState("an-chart-volume", "loading");
+  try {
+    if (state.anSplit !== "level") {
+      legend.innerHTML = "";
+      const vol = await api("/api/volume", { interval: state.anInterval });
+      const pts = arr(vol).map((d) => ({ bucket: d.bucket, count: d.count || 0 }));
+      drawWhenReady("an-chart-volume", (c, d) => drawLine(c, d, fmtBucket), pts);
+      return;
+    }
+    const rows = arr(await api("/api/volume", { interval: state.anInterval, by: "level" }));
+    const buckets = [...new Set(rows.map((r) => r.bucket))].sort();
+    const idx = new Map(buckets.map((b, i) => [b, i]));
+    const totals = {};
+    const series = {};
+    for (const r of rows) {
+      if (!BGL_LEVELS.includes(r.level)) continue;   // hors référentiel (champs décalés)
+      series[r.level] = series[r.level] || new Array(buckets.length).fill(0);
+      series[r.level][idx.get(r.bucket)] = r.count || 0;
+      totals[r.level] = (totals[r.level] || 0) + (r.count || 0);
+    }
+    const levels = Object.keys(series).sort((a, b) => totals[b] - totals[a]);
+    legend.innerHTML = levels.map((lv) => {
+      const off = state.anHidden.has(lv);
+      return `<button class="link-btn legend-item${off ? " off" : ""}" data-lv="${esc(lv)}" aria-pressed="${!off}">` +
+        `<i style="background:${LEVEL_SERIES_COLOR[lv] || "#999"}"></i>${esc(lv)} <span class="muted">${fmt(totals[lv])}</span></button>`;
+    }).join("") + `<span class="muted">cliquer sur un niveau pour le masquer (l'échelle s'adapte)</span>`;
+    legend.querySelectorAll("[data-lv]").forEach((b) => b.addEventListener("click", () => {
+      const lv = b.dataset.lv;
+      if (state.anHidden.has(lv)) state.anHidden.delete(lv); else state.anHidden.add(lv);
+      loadAnalyticsVolume();
+    }));
+    const visible = levels.filter((lv) => !state.anHidden.has(lv))
+      .map((lv) => ({ name: lv, color: LEVEL_SERIES_COLOR[lv] || "#999", values: series[lv] }));
+    drawWhenReady("an-chart-volume", (c) => drawMultiLine(c, buckets, visible, fmtBucket),
+      visible.length ? buckets : [], "Toutes les séries sont masquées.");
+  } catch (e) {
+    anChartErr("an-chart-volume", e);
+  }
+}
+
+function drawMultiLine(canvas, buckets, series, labelFn) {
+  const m = chartCtx(canvas);
+  if (!m) return false;
+  const { ctx, w, h } = m;
+  const tip = getTip(canvas);
+  ctx.clearRect(0, 0, w, h);
+  if (!buckets.length || !series.length) { tip.style.display = "none"; return true; }
+  const padL = 52, padR = 14, padT = 14, padB = 34;
+  const iw = w - padL - padR, ih = h - padT - padB;
+  const max = niceMax(Math.max(1, ...series.flatMap((s) => s.values)));
+  const n = buckets.length;
+  const x = (i) => padL + (n <= 1 ? iw / 2 : (i / (n - 1)) * iw);
+  const y = (v) => padT + ih - (v / max) * ih;
+  const render = (hi) => {
+    ctx.clearRect(0, 0, w, h);
+    drawGrid(ctx, w, h, padL, padR, padT, padB, max);
+    ctx.fillStyle = "#67718F";
+    const step = Math.max(1, Math.ceil(n / 9));
+    for (let i = 0; i < n; i += step) {
+      const lbl = String(labelFn ? labelFn(buckets[i]) : buckets[i]);
+      ctx.save(); ctx.translate(x(i), h - 12); ctx.rotate(-0.6); ctx.fillText(lbl, 0, 0); ctx.restore();
+    }
+    for (const s of series) {
+      ctx.beginPath();
+      s.values.forEach((v, i) => (i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v))));
+      ctx.strokeStyle = s.color; ctx.lineWidth = 1.8; ctx.lineJoin = "round"; ctx.stroke();
+    }
+    if (hi != null) {
+      ctx.strokeStyle = "#B7BED3"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x(hi), padT); ctx.lineTo(x(hi), padT + ih); ctx.stroke();
+    }
+  };
+  render(null);
+  canvas.onmousemove = (e) => {
+    const mx = e.clientX - canvas.getBoundingClientRect().left;
+    const i = Math.max(0, Math.min(n - 1, Math.round(((mx - padL) / iw) * (n - 1))));
+    render(i);
+    tip.style.display = "block";
+    tip.style.left = Math.min(Math.max(x(i) - 40, 4), w - 190) + "px";
+    tip.style.top = "8px";
+    tip.innerHTML = `<b>${esc(buckets[i])}</b><br>` + series.map((s) =>
+      `<span style="color:${s.color}">■</span> ${esc(s.name)} : ${fmt(s.values[i])}`).join("<br>");
+  };
+  canvas.onmouseleave = () => { tip.style.display = "none"; render(null); };
+  return true;
 }
 
 function anChartErr(canvasId, e) {
@@ -540,46 +617,25 @@ function anBarsErr(elId, e) {
 }
 
 async function loadAnalytics() {
-  ["an-chart-volume", "an-chart-severity"].forEach((id) => chartState(id, "loading"));
-  ["an-components", "an-nodes", "an-labels", "an-types"].forEach((id) => hbarsLoading(id));
+  ["an-severity", "an-components", "an-nodes", "an-labels", "an-types"].forEach((id) => hbarsLoading(id));
 
-  const volP = api("/api/volume", { interval: state.anInterval }).then((vol) => {
-    const volPts = arr(vol).map((d) => ({ bucket: d.bucket, count: d.count || 0 }));
-    drawWhenReady("an-chart-volume", (c, d) => drawLine(c, d, fmtBucket), volPts);
-  }).catch((e) => anChartErr("an-chart-volume", e));
+  const volP = loadAnalyticsVolume();
 
-  const sevP = api("/api/severity").then((sev) => {
-    const sevData = arr(sev).map((d) => ({ name: d.level, count: d.count || 0 }));
-    drawWhenReady("an-chart-severity", (c, d) =>
-      drawBars(c, d, (name) => filterAndGoExplorer((f) => {
-        if (name === "<non parsé>") { f.parsed = "false"; } else { f.level = name; f.parsed = ""; }
-      })), sevData);
-  }).catch((e) => anChartErr("an-chart-severity", e));
+  const sevP = api("/api/severity").then((sev) => renderSeverity("an-severity", sev))
+    .catch((e) => anBarsErr("an-severity", e));
 
-  const compP = api("/api/components").then((comp) => {
-    renderHBars("an-components", arr(comp).map((d) => ({ name: d.name, count: d.count || 0 })),
-      (name) => { if (name !== "<null>") filterAndGoExplorer((f) => { f.component = name; }); });
-  }).catch((e) => anBarsErr("an-components", e));
+  // un clic sur une catégorie ouvre l'Explorateur filtré sur cette même
+  // colonne : le nombre de résultats correspond à la barre cliquée
+  const breakdown = (path, elId, col) => api(path).then((rows) => {
+    const data = arr(rows).map((d) => ({ name: d.name, count: d.count || 0,
+                                         pick: d.name !== "Autres" }));
+    renderHBars(elId, data, (name) => filterAndGoExplorer((f) => { pickCategory(col, name, f); }));
+  }).catch((e) => anBarsErr(elId, e));
 
-  const nodesP = api("/api/nodes").then((nodes) => {
-    renderHBars("an-nodes", arr(nodes),
-      (name) => { if (name !== "<null>" && name !== "Autres") filterAndGoExplorer((f) => { f.node = name; }); });
-  }).catch((e) => anBarsErr("an-nodes", e));
-
-  const labelsP = api("/api/labels").then((labels) => {
-    renderHBars("an-labels", arr(labels),
-      (name) => { if (name === "Autres") return;
-        filterAndGoExplorer((f) => {
-          if (name === "<non étiqueté>") f.label = "unlabeled";
-          else if (name !== "<non parsé>") f.label = name;
-          else f.parsed = "false";
-        }); });
-  }).catch((e) => anBarsErr("an-labels", e));
-
-  const typesP = api("/api/types").then((types) => {
-    renderHBars("an-types", arr(types).map((d) => ({ name: d.name, count: d.count || 0 })),
-      (name) => { if (name !== "<null>") filterAndGoExplorer((f) => { f.q = name; }); });
-  }).catch((e) => anBarsErr("an-types", e));
+  const compP = breakdown("/api/components", "an-components", "component");
+  const nodesP = breakdown("/api/nodes", "an-nodes", "node");
+  const typesP = breakdown("/api/types", "an-types", "type");
+  const labelsP = breakdown("/api/labels", "an-labels", "label");
 
   await Promise.allSettled([volP, sevP, compP, nodesP, labelsP, typesP]);
 }
@@ -597,7 +653,8 @@ async function loadExplorer() {
     const pages = data.pages ?? 1;
     if (!records.length) {
       tb.innerHTML = "";
-      stateMsg(st, false, null, true);
+      stateMsg(st, false, null, true,
+        "Aucun log ne correspond aux filtres actifs. Retirer un filtre (étiquettes ci-dessus) ou cliquer sur Réinitialiser.");
     } else {
       stateMsg(st, false);
       tb.innerHTML = records.map((r, i) => {
@@ -607,12 +664,12 @@ async function loadExplorer() {
           : `<span class="badge dim">-</span>`;
         const parsedBadge = r2.is_parsed
           ? `<span class="badge info">parsé</span>`
-          : `<span class="badge err">non parsé</span>`;
+          : `<span class="badge warn" title="enregistrement sans message : le parseur exige 10 champs">non parsé</span>`;
         return `<tr data-i="${i}">
-          <td title="${esc(r2.time)}">${esc(String(r2.time || "").replace(".", " ").slice(0, 19)) || "–"}</td>
+          <td title="${esc(r2.time)}">${esc(fmtEventTime(r2.time)) || "–"}</td>
           <td>${lvlBadge(r2.level)}</td>
           <td>${esc(r2.component) || "–"}</td>
-          <td title="${esc(r2.node)}">${esc(String(r2.node || "").slice(-16)) || "–"}</td>
+          <td class="node-cell" title="${esc(r2.node)}">${esc(r2.node) || "–"}</td>
           <td>${labelBadge}</td>
           <td class="content-cell">${esc(String(r2.content || r2.raw_log || "").slice(0, 140))}</td>
           <td>${parsedBadge}</td>
@@ -623,6 +680,7 @@ async function loadExplorer() {
       });
     }
     $("ex-count").textContent = `— ${fmt(total)} résultats`;
+    $("ex-epoch-note").hidden = !state.filters.efrom;
     $("pg-info").textContent = `Page ${data.page ?? state.page} / ${pages}`;
     $("pg-prev").disabled = (data.page ?? state.page) <= 1;
     $("pg-next").disabled = (data.page ?? state.page) >= pages;
@@ -655,7 +713,8 @@ function openModal(r) {
     ["Nœud", rec.node],
     ["Type", rec.type],
     ["Étiquette", rec.label],
-    ["État parsing", rec.is_parsed === false ? "non parsé (ligne de continuation)" : "parsé"],
+    ["État parsing", rec.is_parsed === false
+      ? "non parsé — enregistrement sans message (9 champs, le parseur en exige 10)" : "parsé"],
     ["Epoch", rec.epoch],
     ["node_repeat", rec.node_repeat],
   ];
@@ -711,7 +770,18 @@ async function loadQuality() {
       <div class="qrow"><span class="k">Jours couverts</span><span class="v">${esc(ep.first_event || "–")} → ${esc(ep.last_event || "–")}</span></div>
       <div class="qrow"><span class="k">Premier ingest Kafka</span><span class="v">${esc(iw.first_ingest || "–")}</span></div>
       <div class="qrow"><span class="k">Dernier ingest Kafka</span><span class="v">${esc(iw.last_ingest || "–")}</span></div>
-      <div class="qrow"><span class="k">Source dataset</span><span class="v" style="font-weight:400">BGL.log — 4 747 963 lignes (~709 Mo), dataset complet ingéré via Kafka (rejeu historique 2026)</span></div>`;
+      <div class="qrow"><span class="k">Source dataset</span><span class="v" style="font-weight:400">BGL.log (LogHub) — 4 747 963 lignes, ~709 Mo, rejeu historique via Kafka</span></div>`;
+
+    const cat = obj(qq.categories);
+    $("q-cat-scope").textContent = qq.filters_active ? "— périmètre filtré" : "— source complète";
+    const shiftedVals = arr(cat.shifted_level_values).map((v) => `${esc(v.value)} (${fmt(v.count)})`).join(", ");
+    $("q-categories").innerHTML = [
+      `<div class="qrow"><span class="k">Non parsées : enregistrement sans message (9 champs)</span><span class="v">${fmt(cat.unparsed_empty_message)}</span></div>`,
+      `<div class="qrow"><span class="k">Non parsées : autre format</span><span class="v">${fmt(cat.unparsed_other)}</span></div>`,
+      `<div class="qrow"><span class="k">Parsées aux champs décalés (niveau hors référentiel)</span><span class="v">${fmt(cat.parsed_shifted_fields)}</span></div>`,
+      shiftedVals ? `<div class="qrow"><span class="k">Valeurs de niveau observées</span><span class="v" style="font-weight:400">${shiftedVals}</span></div>` : "",
+      `<div class="qrow"><span class="k">Référentiel des niveaux</span><span class="v" style="font-weight:400">${esc(arr(cat.reference_levels).join(", "))}</span></div>`,
+    ].join("");
 
     if (qnTb) qnTb.innerHTML = nullsTable(src.null_counts, total) ||
       `<tr><td colspan="3" class="empty-note">Aucune valeur nulle.</td></tr>`;
@@ -719,7 +789,7 @@ async function loadQuality() {
     $("q-invalid").innerHTML = `
       <div class="qrow"><span class="k">Dates invalides (lignes parsées)</span><span class="v">${fmt(src.invalid_dates)}</span></div>
       <div class="qrow"><span class="k">Heures invalides/courtes (parsées)</span><span class="v">${fmt(src.invalid_times)}</span></div>
-      <div class="qrow"><span class="k">Note</span><span class="v" style="font-weight:400">les dates nulles correspondent aux lignes non parsées</span></div>`;
+      <div class="qrow"><span class="k">Note</span><span class="v" style="font-weight:400">les valeurs nulles correspondent aux lignes non parsées</span></div>`;
 
     // ---- qualité du résultat filtré (uniquement si filtres actifs) ----
     const fcard = $("q-filtered-card");
@@ -761,7 +831,7 @@ async function loadQuality() {
 
 /* Retry escape hatch: if loadOptions() failed, the selects contain a single
    "__retry" option — choosing it reloads the filter options. */
-["f-level", "f-component", "f-node", "f-label"].forEach((id) =>
+["f-level", "f-component", "f-type", "f-label"].forEach((id) =>
   $(id).addEventListener("change", (e) => {
     if (e.target.value === "__retry") loadOptions();
   }));
@@ -771,7 +841,8 @@ function readFilterInputs() {
   state.filters.q = $("f-q").value.trim();
   state.filters.level = clean($("f-level").value);
   state.filters.component = clean($("f-component").value);
-  state.filters.node = clean($("f-node").value);
+  state.filters.type = clean($("f-type").value);
+  state.filters.node = $("f-node").value.trim();
   state.filters.label = clean($("f-label").value);
   state.filters.parsed = $("f-parsed").value;
   state.filters.from = $("f-from").value.replaceAll("-", ".");
@@ -780,11 +851,18 @@ function readFilterInputs() {
 }
 
 function renderChips() {
-  const labels = { q: "Recherche", level: "Niveau", component: "Composant", node: "Nœud",
-                   label: "Étiquette", parsed: "Parsing", from: "Du", to: "Au" };
+  const labels = { q: "Recherche", level: "Niveau", component: "Composant", type: "Type",
+                   node: "Nœud", label: "Étiquette", parsed: "Parsing", from: "Du", to: "Au",
+                   efrom: "Epoch ≥", eto: "Epoch <" };
+  const show = (k, v) => {
+    if (v === "unlabeled") return "non étiquetées";
+    if (k === "parsed") return v === "true" ? "parsés" : "non parsés";
+    if (k === "efrom" || k === "eto") return new Date(Number(v) * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+    return v;
+  };
   const chips = Object.entries(state.filters)
     .filter(([k, v]) => v && k !== "table")
-    .map(([k, v]) => `<span class="chip" data-k="${k}" title="Cliquer pour retirer"><b>${labels[k]}</b>&nbsp;: ${esc(v === "unlabeled" ? "non étiquetées" : v)} ✕</span>`);
+    .map(([k, v]) => `<button class="chip" data-k="${k}" title="Retirer ce filtre"><b>${labels[k]}</b>&nbsp;: ${esc(show(k, v))} ✕</button>`);
   if (state.filters.table !== "bgl.logs_full")
     chips.unshift(`<span class="chip"><b>Source</b>&nbsp;: ${esc(state.filters.table)}</span>`);
   const box = $("active-chips");
@@ -809,8 +887,10 @@ function applyFilters() {
 
 function resetFilters() {
   $("f-q").value = "";
-  ["f-level", "f-component", "f-node", "f-label", "f-parsed"].forEach((id) => { $(id).selectedIndex = 0; });
+  $("f-node").value = "";
+  ["f-level", "f-component", "f-type", "f-label", "f-parsed"].forEach((id) => { $(id).selectedIndex = 0; });
   $("f-from").value = ""; $("f-to").value = "";
+  state.filters.efrom = ""; state.filters.eto = "";
   applyFilters();
 }
 
@@ -978,6 +1058,11 @@ async function loadStreaming() {
         idleNote.textContent =
           "Consumer RUNNING mais inactif : rejeu terminé, en attente de nouveaux " +
           "messages Kafka. Les compteurs ci-dessous sont cumulés et n'évoluent plus.";
+      } else if (d.consumer_status === "STOPPED" && lag === 0) {
+        idleNote.hidden = false;
+        idleNote.textContent =
+          "Consumer arrêté, rejeu entièrement persisté (lag 0) : aucun message en " +
+          "attente. Ce n'est pas une panne ; les compteurs ci-dessous sont définitifs.";
       } else {
         idleNote.hidden = true;
         idleNote.textContent = "";
@@ -1059,14 +1144,15 @@ const loaders = {
 };
 
 function loadCurrentView() {
-  loaders[state.view]().catch((e) => toast(e.message));
+  return Promise.resolve(loaders[state.view]()).catch((e) => toast(e.message));
 }
 
 function switchView(name) {
   state.view = name;
   document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + name));
-  document.body.classList.toggle("no-filterbar", name === "ia");
+  // la barre de filtres n'agit ni sur le Streaming Monitor ni sur la vue IA
+  document.body.classList.toggle("no-filterbar", name === "ia" || name === "streaming");
   if (name === "streaming") startSmPolling(); else stopSmPolling();
   // redraw after the view becomes visible (clientWidth > 0)
   requestAnimationFrame(() => loadCurrentView());
@@ -1080,19 +1166,28 @@ document.querySelectorAll(".nav-btn").forEach((b) =>
 $("f-apply").addEventListener("click", applyFilters);
 $("f-reset").addEventListener("click", resetFilters);
 $("f-q").addEventListener("keydown", (e) => { if (e.key === "Enter") applyFilters(); });
+$("f-node").addEventListener("keydown", (e) => { if (e.key === "Enter") applyFilters(); });
 $("f-table").addEventListener("change", applyFilters);
 
-function intervalHandler(prefix, stateKey, otherCanvasRedraw) {
-  $(prefix + "-interval").addEventListener("click", (e) => {
-    if (!e.target.dataset.i) return;
-    state[stateKey] = e.target.dataset.i;
-    document.querySelectorAll("#" + prefix + "-interval button").forEach((b) =>
-      b.classList.toggle("active", b === e.target));
-    loadCurrentView().catch((er) => toast(er.message));
+/* Segmented toggle: data-<attr> value → state[stateKey], then reload. */
+function toggleHandler(id, attr, stateKey, reload) {
+  $(id).addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn || !btn.dataset[attr]) return;
+    state[stateKey] = btn.dataset[attr];
+    $(id).querySelectorAll("button").forEach((b) => {
+      b.classList.toggle("active", b === btn);
+      b.setAttribute("aria-pressed", b === btn);
+    });
+    reload();
   });
 }
-intervalHandler("ov", "ovInterval");
-intervalHandler("an", "anInterval");
+toggleHandler("ov-interval", "i", "ovInterval", loadCurrentView);
+toggleHandler("an-interval", "i", "anInterval", loadAnalyticsVolume);
+toggleHandler("an-split", "s", "anSplit", loadAnalyticsVolume);
+
+document.querySelectorAll("[data-goto]").forEach((b) =>
+  b.addEventListener("click", () => switchView(b.dataset.goto)));
 
 $("sm-metric").addEventListener("click", (e) => {
   if (!e.target.dataset.m) return;
@@ -1122,7 +1217,7 @@ window.addEventListener("resize", () => {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
     if (state.view === "overview") loadOverview().catch(() => {});
-    else if (state.view === "analytics") loadAnalytics().catch(() => {});
+    else if (state.view === "analytics") loadAnalyticsVolume().catch(() => {});
     else if (state.view === "ia" && ia.tab === "anomalies") iaDrawChart();
   }, 200);
 });
@@ -1174,6 +1269,28 @@ function loadIA() {
      families: iaLoadFamilies, assistant: iaLoadAssistant,
      eval: iaLoadEval })[ia.tab]()).catch((e) => toast(e.message));
 }
+
+/* ---- passerelle IA → Explorateur ----
+   Les fenêtres IA sont en UTC (epoch BGL) : le filtre porte sur l'epoch,
+   les autres filtres sont retirés pour montrer toutes les lignes. */
+function iaOpenLogs(startIso, endIso) {
+  const ef = Math.floor(Date.parse(String(startIso).slice(0, 19) + "Z") / 1000);
+  const et = Math.floor(Date.parse(String(endIso).slice(0, 19) + "Z") / 1000);
+  if (!isFinite(ef) || !isFinite(et) || et <= ef) return;
+  const table = state.filters.table;
+  for (const k of Object.keys(state.filters)) state.filters[k] = "";
+  state.filters.table = table;
+  state.filters.efrom = String(ef);
+  state.filters.eto = String(et);
+  state.sort = "time"; state.dir = "asc";
+  $("ex-sort").value = "time"; $("ex-dir").textContent = "▲";
+  syncFilterInputs();
+  renderChips();
+  state.page = 1;
+  switchView("explorer");
+}
+const plusMinutes = (iso, n) =>
+  new Date(Date.parse(String(iso).slice(0, 19) + "Z") + n * 60000).toISOString().slice(0, 19);
 
 /* ---- anomalies : frise par jour -> minutes d'un jour -> détail ---- */
 
@@ -1243,8 +1360,8 @@ function iaSyncHeader() {
   const minutes = ia.mode === "minutes";
   $("ia-back").hidden = !minutes;
   $("ia-chart-sub").textContent = minutes
-    ? `— minutes actives du ${iaFmtDay(ia.day)} (anomaly_score par minute)`
-    : "— anomaly_score maximal par jour (IsolationForest, expérimental)";
+    ? `— minutes actives du ${iaFmtDay(ia.day)} UTC (anomaly_score par minute)`
+    : "— anomaly_score maximal par jour UTC (IsolationForest, expérimental)";
   $("ia-chart-hint").textContent = minutes
     ? "Cliquer sur une minute pour afficher son détail et le top 5 des templates."
     : "Cliquer sur un jour pour afficher ses minutes.";
@@ -1371,7 +1488,7 @@ function iaDrawChart() {
 async function iaShowMinute(ts) {
   const card = $("ia-minute-card");
   card.hidden = false;
-  $("ia-minute-ts").textContent = String(ts).slice(0, 16).replace("T", " ");
+  $("ia-minute-ts").textContent = String(ts).slice(0, 16).replace("T", " ") + " UTC";
   $("ia-minute-info").innerHTML =
     `<div class="state show"><div class="spinner"></div>Chargement…</div>`;
   const tb = document.querySelector("#ia-minute-tpl tbody");
@@ -1389,11 +1506,12 @@ async function iaShowMinute(ts) {
       `<div class="qrow"><span class="k">Total lignes</span><span class="v">${fmt(d.total)}</span></div>`,
       `<div class="qrow"><span class="k">Part FATAL</span><span class="v">${rateStr((d.fatal_part || 0) * 100)}</span></div>`,
       `<div class="qrow"><span class="k">Part ERROR</span><span class="v">${rateStr((d.error_part || 0) * 100)}</span></div>`,
-      `<div class="qrow"><span class="k">anomaly_score</span><span class="v">${Number(d.anomaly_score || 0).toFixed(4)}` +
-        (d.threshold != null ? ` <span class="muted">(seuil ${Number(d.threshold).toFixed(4)})</span>` : "") + `</span></div>`,
+      `<div class="qrow"><span class="k">anomaly_score</span><span class="v">${fmtDec(d.anomaly_score, 4)}` +
+        (d.threshold != null ? ` <span class="muted">(seuil ${fmtDec(d.threshold, 4)})</span>` : "") + `</span></div>`,
       `<div class="qrow"><span class="k">Split</span><span class="v">${esc(d.split || "–")}</span></div>`,
       `<div class="qrow"><span class="k">Événement étiqueté</span><span class="v">${d.has_label_event ? "oui" : "non"}</span></div>`,
     ].join("");
+    $("ia-minute-logs").onclick = () => iaOpenLogs(d.window_start, plusMinutes(d.window_start, 1));
     const tpls = arr(d.top_templates);
     tb.innerHTML = tpls.length ? tpls.map((t) => {
       const tt = obj(t);
@@ -1429,8 +1547,11 @@ async function iaLoadIncidents() {
         `<td>${esc(String(ii.end || "").slice(0, 19).replace("T", " "))}</td>` +
         `<td>${fmt(ii.minutes)}</td><td>${fmt(ii.total_lines)}</td>` +
         `<td>${srcBadge[ii.source] || esc(ii.source)}</td>` +
-        `<td>${esc(ii.dominant_family || "–")}</td></tr>`;
+        `<td>${esc(ii.dominant_family || "–")}</td>` +
+        `<td><button class="link-btn" data-s="${esc(ii.start)}" data-e="${esc(ii.end)}">Voir les logs</button></td></tr>`;
     }).join("");
+    tb.querySelectorAll("button[data-s]").forEach((b) => b.addEventListener("click", () =>
+      iaOpenLogs(b.dataset.s, plusMinutes(b.dataset.e, 1))));
   } catch (e) { stateMsg(st, false, e.message); }
 }
 
@@ -1483,15 +1604,17 @@ function iaRenderFamilies(q) {
         const tt = obj(t);
         const lab = tt.labeled_cnt
           ? pctStr(tt.labeled_cnt, tt.cnt) : "–";
+        const frag = templateFragment(tt.template);
         return `<tr><td class="content-cell">${esc(tt.template)}</td>` +
           `<td>${esc(tt.component)}</td><td>${fmt(tt.cnt)}</td>` +
-          `<td>${esc(tt.top_label || "–")}</td><td>${lab}</td></tr>`;
+          `<td>${esc(tt.top_label || "–")}</td><td>${lab}</td>` +
+          `<td>${frag ? `<button class="link-btn" data-frag="${esc(frag)}" title="Recherche textuelle « ${esc(frag)} » dans l'Explorateur (approchée : peut inclure d'autres messages contenant ce texte)">Logs</button>` : "–"}</td></tr>`;
       }).join("");
       return `<details class="ia-cluster"><summary>` +
         `cluster ${esc(co.cluster_id)} — ${esc(co.top_terms || "")} ` +
         `<span class="muted">(${all.length} templates)</span></summary>` +
         `<table><thead><tr><th>Template</th><th>Composant</th>` +
-        `<th>Lignes</th><th>Label</th><th>% étiqueté</th></tr></thead>` +
+        `<th>Lignes</th><th>Label</th><th>% étiqueté</th><th></th></tr></thead>` +
         `<tbody>${rows}</tbody></table></details>`;
     }).filter(Boolean).join("");
     if (q && !clusters) continue;
@@ -1504,6 +1627,23 @@ function iaRenderFamilies(q) {
   }
   tree.innerHTML = html.join("") ||
     `<div class="empty-note">Aucun résultat pour « ${esc(q)} ».</div>`;
+  tree.querySelectorAll("button[data-frag]").forEach((b) => b.addEventListener("click", (e) => {
+    e.preventDefault();
+    const table = state.filters.table;
+    for (const k of Object.keys(state.filters)) state.filters[k] = "";
+    state.filters.table = table;
+    state.filters.q = b.dataset.frag;
+    filterAndGoExplorer(() => {});
+  }));
+}
+
+/* Plus long fragment littéral d'un template Drain3 (sans <*>, <NUM>…),
+   utilisé comme recherche textuelle vers l'Explorateur. */
+function templateFragment(tpl) {
+  const parts = String(tpl || "").split(/<[^>]*>/).map((p) => p.trim())
+    .filter((p) => p.length >= 4);
+  parts.sort((a, b) => b.length - a.length);
+  return parts.length ? parts[0].slice(0, 80) : "";
 }
 
 /* ---- assistant ---- */

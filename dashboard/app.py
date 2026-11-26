@@ -29,9 +29,20 @@ IMPALA_PORT = int(os.environ.get("IMPALA_PORT", "21050"))
 # Tables the dashboard is allowed to query (whitelist — no arbitrary SQL input).
 ALLOWED_TABLES = {
     "bgl.logs_full": "Dataset complet v2 — 4 747 963 lignes BGL",
-    "bgl.logs_full_partitioned": "Dataset complet — partitionné par pdate (flux live)",
+    "bgl.logs_full_partitioned": "Dataset complet — instantané partitionné par pdate (216 partitions)",
 }
 DEFAULT_TABLE = "bgl.logs_full"
+PARTITIONED_TABLES = {"bgl.logs_full_partitioned"}   # colonne de partition pdate
+
+# Référentiel des niveaux de sévérité BGL (format LogHub). Une valeur hors de
+# cette liste signale une ligne dont les champs sont décalés.
+BGL_LEVELS = ("INFO", "WARNING", "SEVERE", "ERROR", "FATAL", "FAILURE")
+
+# Une ligne non parsée qui a l'en-tête BGL complet (label, epoch, date, nœud,
+# temps, nœud, type, composant, niveau) mais pas de message : le parseur
+# exige 10 champs avec un contenu non vide.
+EMPTY_MESSAGE_RE = ("^[^ ]+ [0-9]+ [0-9]{4}[.][0-9]{2}[.][0-9]{2} "
+                    "[^ ]+ [^ ]+ [^ ]+ [^ ]+ [^ ]+ [^ ]+ *$")
 
 # ------------------------------------------------- streaming monitor config
 STREAM_TOPIC = os.environ.get("STREAM_TOPIC", "bgl-logs-full-v2")
@@ -242,8 +253,9 @@ def get_conn():
 # oversubscribed by concurrent dashboard requests.
 _impala_lock = threading.Lock()
 
-# Retry policy: memory-reservation failures only, one extra attempt.
-_IMPALA_MAX_ATTEMPTS = 2
+# Retry policy: memory-reservation failures only (Impala releases memory of
+# the previous query a few seconds later), two extra attempts, 1.5 s then 3 s.
+_IMPALA_MAX_ATTEMPTS = 3
 _IMPALA_RETRY_DELAY = 1.5
 
 
@@ -257,7 +269,7 @@ def query(sql):
 
     execute() and fetchall() are serialized through _impala_lock; the
     connection is always closed, even on error. Memory-reservation
-    OperationalErrors are retried once after ~1.5 s — every other error
+    OperationalErrors are retried twice (after 1.5 s, then 3 s) — every other error
     propagates immediately.
     """
     if not re.match(r"^\s*(select|with|show|describe)\b", sql, re.IGNORECASE):
@@ -276,7 +288,7 @@ def query(sql):
                     cur.close()
         except OperationalError as e:
             if attempt + 1 < _IMPALA_MAX_ATTEMPTS and _is_memory_error(e):
-                time.sleep(_IMPALA_RETRY_DELAY)
+                time.sleep(_IMPALA_RETRY_DELAY * (attempt + 1))
                 continue
             raise
         finally:
@@ -303,7 +315,7 @@ def build_where():
     meta = {}
 
     for col in ("level", "component", "node", "type", "label"):
-        v = request.args.get(col, "").strip()
+        v = request.args.get(col, "").strip()[:200]
         if v:
             if col == "label" and v == "unlabeled":
                 clauses.append("label = '-'")
@@ -322,12 +334,38 @@ def build_where():
 
     date_from = request.args.get("from", "").strip()
     date_to = request.args.get("to", "").strip()
+    # Sur la table partitionnée, la borne est aussi posée sur pdate (égal à
+    # date pour toutes les lignes parsées) : Impala ne lit que les
+    # partitions concernées, le résultat est identique.
+    partitioned = current_table() in PARTITIONED_TABLES
     if re.match(r"^\d{4}\.\d{2}\.\d{2}$", date_from):
         clauses.append(f"{q('date')} >= {esc(date_from)}")
+        if partitioned:
+            clauses.append(f"pdate >= {esc(date_from)}")
         meta["from"] = date_from
     if re.match(r"^\d{4}\.\d{2}\.\d{2}$", date_to):
         clauses.append(f"{q('date')} <= {esc(date_to)}")
+        if partitioned:
+            clauses.append(f"pdate <= {esc(date_to)}")
         meta["to"] = date_to
+
+    # Fenêtre epoch [efrom, eto[ en secondes : exploration d'une minute ou
+    # d'un incident signalé par l'IA. Les fenêtres IA (log_windows,
+    # anomaly_scores) sont calculées sur l'epoch BGL, donc en UTC, alors que
+    # le champ time est l'heure locale du log (UTC-7 / UTC-8).
+    efrom = request.args.get("efrom", "").strip()
+    eto = request.args.get("eto", "").strip()
+    if efrom.isdigit() and eto.isdigit() and int(efrom) < int(eto):
+        ef, et = int(efrom), int(eto)
+        clauses.append(f"CAST({q('timestamp')} AS BIGINT) >= {ef}")
+        clauses.append(f"CAST({q('timestamp')} AS BIGINT) < {et}")
+        meta["efrom"], meta["eto"] = ef, et
+        if partitioned:
+            # date locale = date UTC ou veille : on borne les partitions
+            lo = datetime.fromtimestamp(ef, tz=timezone.utc) - timedelta(days=1)
+            hi = datetime.fromtimestamp(et, tz=timezone.utc)
+            clauses.append(f"pdate >= {esc(lo.strftime('%Y.%m.%d'))}")
+            clauses.append(f"pdate <= {esc(hi.strftime('%Y.%m.%d'))}")
 
     qtext = request.args.get("q", "").strip()
     if qtext:
@@ -500,20 +538,37 @@ def api_overview():
     def _compute():
         t = current_table()
         where, meta = build_where()
+        levels_sql = ", ".join(esc(v) for v in BGL_LEVELS)
+        # Comptes, période et qualité : une requête sans COUNT(DISTINCT)
+        # (réservation ~16 Mo).
+        cols = ["total", "parsed", "parse_errors", "first_event",
+                "last_event", "unparsed_empty_message",
+                "parsed_shifted_fields", "alert_lines"]
         _, rows = query(f"""
-            SELECT COUNT(*) AS total,
-                   SUM(CASE WHEN is_parsed THEN 1 ELSE 0 END) AS parsed,
-                   SUM(CASE WHEN NOT is_parsed THEN 1 ELSE 0 END) AS parse_errors,
-                   COUNT(DISTINCT node) AS nodes,
-                   COUNT(DISTINCT component) AS components,
-                   COUNT(DISTINCT NULLIF(label, '-')) AS alert_labels,
-                   MIN(substr({q('time')}, 1, 10)) AS first_event,
-                   MAX(substr({q('time')}, 1, 10)) AS last_event
+            SELECT COUNT(*),
+                   SUM(CASE WHEN is_parsed THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN NOT is_parsed THEN 1 ELSE 0 END),
+                   MIN(substr({q('time')}, 1, 10)),
+                   MAX(substr({q('time')}, 1, 10)),
+                   SUM(CASE WHEN NOT is_parsed
+                             AND regexp_like(raw_log, {esc(EMPTY_MESSAGE_RE)})
+                            THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN is_parsed AND {q('level')} NOT IN ({levels_sql})
+                            THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN label <> '-' THEN 1 ELSE 0 END)
             FROM {t} WHERE {where}
         """)
-        r = rows_to_dicts(["total", "parsed", "parse_errors", "nodes",
-                           "components", "alert_labels", "first_event",
-                           "last_event"], rows)[0] if rows else {}
+        r = rows_to_dicts(cols, rows)[0] if rows else {}
+        for k in ("total", "parsed", "parse_errors", "unparsed_empty_message",
+                  "parsed_shifted_fields", "alert_lines"):
+            r[k] = r.get(k) or 0
+        # Un COUNT(DISTINCT) par requête : les trois ensemble demandent une
+        # réservation de ~328 Mo, au-delà de la mémoire libre du démon Impala
+        # (mem_limit 1,5 Go) ; séparés, 144 Mo au plus. Valeurs exactes.
+        for key, expr in (("nodes", "node"), ("components", "component"),
+                          ("alert_labels", "NULLIF(label, '-')")):
+            _, dr = query(f"SELECT COUNT(DISTINCT {expr}) FROM {t} WHERE {where}")
+            r[key] = dr[0][0] if dr else None
         total = r.get("total") or 0
         # 3 decimals: 100012/100014 = 99.998 % must not display as 100 %
         r["parse_rate"] = round(100.0 * (r.get("parsed") or 0) / total, 3) if total else 0.0
@@ -549,6 +604,15 @@ def api_volume():
                       f"substr({q('time')}, 12, 2), ':00')")
         else:
             bucket = f"substr({q('time')}, 1, 10)"
+        if request.args.get("by") == "level":
+            # comparaison des tendances par niveau (lignes parsées)
+            _, rows = query(f"""
+                SELECT {bucket} AS bucket, {q('level')} AS lvl, COUNT(*) AS cnt
+                FROM {t} WHERE {where} AND is_parsed
+                GROUP BY {bucket}, {q('level')} ORDER BY bucket
+            """)
+            return [{"bucket": b, "level": lv, "count": c}
+                    for b, lv, c in rows]
         _, rows = query(f"""
             SELECT {bucket} AS bucket, COUNT(*) AS cnt
             FROM {t} WHERE {where}
@@ -632,8 +696,8 @@ def api_labels():
 def api_logs():
     t = current_table()
     where, _ = build_where()
-    page = max(1, int(request.args.get("page", 1)))
-    size = min(200, max(10, int(request.args.get("size", 50))))
+    page = max(1, request.args.get("page", 1, type=int) or 1)
+    size = min(200, max(10, request.args.get("size", 50, type=int) or 50))
     sort = request.args.get("sort", "time")
     direction = "DESC" if request.args.get("dir", "desc").lower() != "asc" else "ASC"
     sort_col = {"time": q("time"), "kafka_timestamp": "kafka_timestamp",
@@ -729,6 +793,33 @@ def api_quality():
             ORDER BY kafka_timestamp DESC LIMIT 8
         """)
 
+        # catégories de lignes non parsées et de valeurs hors référentiel
+        levels_sql = ", ".join(esc(v) for v in BGL_LEVELS)
+        _, cat = query(f"""
+            SELECT
+              SUM(CASE WHEN NOT is_parsed
+                        AND regexp_like(raw_log, {esc(EMPTY_MESSAGE_RE)})
+                       THEN 1 ELSE 0 END) AS empty_message,
+              SUM(CASE WHEN NOT is_parsed THEN 1 ELSE 0 END) AS unparsed,
+              SUM(CASE WHEN is_parsed AND {q('level')} NOT IN ({levels_sql})
+                       THEN 1 ELSE 0 END) AS shifted
+            FROM {t} WHERE {where}
+        """)
+        empty_msg, unparsed, shifted = (cat[0] if cat else (0, 0, 0))
+        _, shifted_vals = query(f"""
+            SELECT {q('level')} AS lvl, COUNT(*) AS cnt FROM {t}
+            WHERE {where} AND is_parsed AND {q('level')} NOT IN ({levels_sql})
+            GROUP BY {q('level')} ORDER BY cnt DESC LIMIT 10
+        """)
+        categories = {
+            "unparsed_empty_message": empty_msg or 0,
+            "unparsed_other": (unparsed or 0) - (empty_msg or 0),
+            "parsed_shifted_fields": shifted or 0,
+            "shifted_level_values": [{"value": v, "count": n}
+                                     for v, n in shifted_vals],
+            "reference_levels": list(BGL_LEVELS),
+        }
+
         # schéma
         _, schema = query(f"DESCRIBE {t}")
 
@@ -741,6 +832,7 @@ def api_quality():
             "filtered": filtered,
             "unparsed_samples": jsonify_rows([dict(zip(["log_id", "raw_log"], row))
                                               for row in sample]),
+            "categories": categories,
             "schema": [{"column": c, "type": ty} for c, ty, *_ in schema],
         }
 
@@ -753,7 +845,8 @@ def api_filter_options():
     def _compute():
         t = current_table()
         out = {}
-        for col in ("level", "component", "node", "type", "label"):
+        # node : 69 252 valeurs, saisi en texte libre côté interface
+        for col in ("level", "component", "type", "label"):
             cq = q(col)
             _, rows = query(f"""
                 SELECT DISTINCT {cq} FROM {t}

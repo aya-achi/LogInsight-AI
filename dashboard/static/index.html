@@ -52,13 +52,16 @@
       </div>
       <div class="fb-group"><label>Niveau</label><select id="f-level"></select></div>
       <div class="fb-group"><label>Composant</label><select id="f-component"></select></div>
-      <div class="fb-group"><label>Nœud</label><select id="f-node"></select></div>
+      <div class="fb-group"><label>Type</label><select id="f-type"></select></div>
+      <div class="fb-group"><label for="f-node">Nœud</label>
+        <input type="text" id="f-node" placeholder="ex. R30-M0-N9-C:J16-U01" title="Identifiant exact du nœud (69 252 valeurs)">
+      </div>
       <div class="fb-group"><label>Étiquette</label><select id="f-label"></select></div>
       <div class="fb-group"><label>Parsing</label>
         <select id="f-parsed">
           <option value="">Tous</option>
           <option value="true">Parsés</option>
-          <option value="false">Non parsées</option>
+          <option value="false">Non parsés</option>
         </select>
       </div>
       <div class="fb-group"><label>Du</label><input type="date" id="f-from"></div>
@@ -103,7 +106,7 @@
         </div>
         <div class="grid-21">
           <div class="card">
-            <h2>Volume temporel
+            <h2><span class="h-title">Évolution temporelle <span class="muted">lignes, heure locale du log</span></span>
               <span class="toggle" id="ov-interval">
                 <button data-i="day" class="active">Jour</button><button data-i="hour">Heure</button>
               </span>
@@ -111,18 +114,22 @@
             <div class="chart-box"><canvas id="ov-chart-volume"></canvas></div>
           </div>
           <div class="card">
-            <h2>Répartition par niveau</h2>
-            <div class="chart-box sm"><canvas id="ov-chart-severity"></canvas></div>
+            <h2>Répartition par niveau <span class="muted">lignes, % du total</span></h2>
+            <div id="ov-severity" class="hbars"></div>
           </div>
         </div>
-        <div class="grid-21">
+        <div class="grid-3">
           <div class="card">
-            <h2>Étiquettes d'alerte</h2>
-            <div id="ov-labels" class="hbars"></div>
+            <h2>Qualité des données <button class="link-btn" data-goto="quality">Détails →</button></h2>
+            <div id="ov-quality" class="quality-block"></div>
           </div>
           <div class="card">
-            <h2>Période couverte</h2>
-            <div id="ov-period-info" class="period-info"></div>
+            <h2>Traitement streaming <button class="link-btn" data-goto="streaming">Détails →</button></h2>
+            <div id="ov-stream" class="quality-block"></div>
+          </div>
+          <div class="card">
+            <h2>Périmètre analysé</h2>
+            <div id="ov-period-info" class="quality-block"></div>
           </div>
         </div>
       </section>
@@ -131,19 +138,25 @@
       <section class="view" id="view-analytics">
         <div class="grid-2">
           <div class="card">
-            <h2>Volume temporel
-              <span class="toggle" id="an-interval">
-                <button data-i="hour">Heure</button><button data-i="day" class="active">Jour</button>
+            <h2><span class="h-title">Évolution temporelle <span class="muted">lignes, heure locale du log</span></span>
+              <span class="toggles">
+                <span class="toggle" id="an-split">
+                  <button data-s="total" class="active">Total</button><button data-s="level">Par niveau</button>
+                </span>
+                <span class="toggle" id="an-interval">
+                  <button data-i="day" class="active">Jour</button><button data-i="hour">Heure</button>
+                </span>
               </span>
             </h2>
             <div class="chart-box"><canvas id="an-chart-volume"></canvas></div>
+            <div class="series-legend" id="an-volume-legend"></div>
           </div>
           <div class="card">
-            <h2>Répartition par niveau</h2>
-            <div class="chart-box"><canvas id="an-chart-severity"></canvas></div>
+            <h2>Répartition par niveau <span class="muted">lignes, % du total</span></h2>
+            <div id="an-severity" class="hbars"></div>
           </div>
           <div class="card">
-            <h2>Composants</h2>
+            <h2>Composants <span class="muted">top 10</span></h2>
             <div id="an-components" class="hbars"></div>
           </div>
           <div class="card">
@@ -155,7 +168,7 @@
             <div id="an-labels" class="hbars"></div>
           </div>
           <div class="card">
-            <h2>Types d'événements</h2>
+            <h2>Types d'événements <span class="muted">top 10</span></h2>
             <div id="an-types" class="hbars"></div>
           </div>
         </div>
@@ -179,6 +192,7 @@
               <button id="ex-dir" class="btn ghost" title="Inverser le tri" style="height:32px;padding:4px 10px;">▼</button>
             </div>
           </div>
+          <div class="info-note" id="ex-epoch-note" hidden>Fenêtre ouverte depuis la vue IA : filtre sur l'epoch (UTC). La colonne « Temps événement » affiche l'heure locale du log (UTC−7 / UTC−8).</div>
           <div class="table-wrap">
             <table id="logs-table">
               <thead><tr>
@@ -204,7 +218,11 @@
           <div class="card">
             <h2>Intégrité du parsing <span class="muted">— source complète</span></h2>
             <div id="q-parse" class="quality-block"></div>
-            <div class="muted" style="margin-top:10px;font-size:12px;line-height:1.5">Les lignes non parsées sont des lignes de continuation du fichier source BGL : elles ne constituent pas des enregistrements BGL autonomes et sont conservées telles quelles dans raw_log.</div>
+          </div>
+          <div class="card">
+            <h2>Catégories de lignes atypiques <span class="muted" id="q-cat-scope">— source complète</span></h2>
+            <div id="q-categories" class="quality-block"></div>
+            <p class="note">Le parseur Spark attend 10 champs dont un message non vide. Une ligne qui a l'en-tête BGL complet mais pas de message n'est pas parsée : ce n'est pas une erreur de format, l'enregistrement d'origine n'a simplement pas de texte. La ligne brute reste consultable dans <code>raw_log</code>.</p>
           </div>
           <div class="card">
             <h2>Couverture temporelle <span class="muted">— source complète</span></h2>
@@ -223,7 +241,7 @@
             <div id="q-invalid" class="quality-block"></div>
           </div>
           <div class="card wide2">
-            <h2>Échantillon de lignes non parsées</h2>
+            <h2>Échantillon de lignes non parsées <span class="muted">— périmètre filtré, raw_log tronqué à 140 caractères</span></h2>
             <div class="table-wrap" style="max-height:none;"><table id="q-unparsed"><thead><tr><th>log_id</th><th>raw_log (tronqué)</th></tr></thead><tbody></tbody></table></div>
           </div>
           <div class="card wide2">
@@ -242,9 +260,10 @@
           </div>
           <div class="stream-meta">
             <span id="sm-last-refresh">actualisation : –</span>
-            <span class="muted">auto 8 s — données réelles Kafka/Spark/HDFS/Impala</span>
+            <span class="muted">actualisation auto 8 s — compteurs réels Kafka / Spark / HDFS / Impala</span>
           </div>
         </div>
+        <div class="info-note">Source : rejeu historique du dataset BGL (2005-2006) à travers Kafka — ce n'est pas une collecte en temps réel depuis une infrastructure.</div>
         <div class="empty-note" id="sm-idle-note" hidden></div>
 
         <div class="kpis" id="sm-kpis">
@@ -331,7 +350,7 @@
         <div class="ia-pane" id="ia-pane-anomalies">
           <div class="card">
             <div class="table-head">
-              <h2>Frise des anomalies <span class="muted" id="ia-chart-sub">— anomaly_score maximal par jour (IsolationForest, expérimental)</span></h2>
+              <h2>Frise des anomalies <span class="muted" id="ia-chart-sub">— anomaly_score maximal par jour UTC (IsolationForest, expérimental)</span></h2>
               <div class="ia-filters">
                 <label>Du <input type="date" id="ia-from"></label>
                 <label>Au <input type="date" id="ia-to"></label>
@@ -348,9 +367,11 @@
             </div>
             <div class="chart-box" style="height:280px;"><canvas id="ia-chart"></canvas></div>
             <div class="empty-note" id="ia-chart-hint">Cliquer sur un jour pour afficher ses minutes.</div>
+            <p class="note">Score IsolationForest sur les minutes actives : une détection statistique de comportement inhabituel, pas la preuve d'un incident. Jours et minutes en UTC (epoch BGL) ; les autres vues utilisent l'heure locale du log (UTC−7 / UTC−8).</p>
           </div>
           <div class="card" id="ia-minute-card" hidden>
-            <h2>Détail de la minute <span class="muted" id="ia-minute-ts"></span></h2>
+            <h2>Détail de la minute <span class="muted" id="ia-minute-ts"></span>
+              <button class="btn ghost" id="ia-minute-logs" style="height:32px;">Voir les logs de cette minute →</button></h2>
             <div id="ia-minute-info" class="quality-block"></div>
             <div class="table-wrap" style="max-height:260px;"><table id="ia-minute-tpl">
               <thead><tr><th>Template</th><th>Composant</th><th>Occurrences</th><th>Famille</th></tr></thead>
@@ -367,7 +388,7 @@
               <button id="ia-inc-reload" class="btn ghost" style="height:32px;">Actualiser</button>
             </div>
             <div class="table-wrap"><table id="ia-inc-table">
-              <thead><tr><th>Début</th><th>Fin</th><th>Minutes</th><th>Lignes</th><th>Source</th><th>Famille dominante</th></tr></thead>
+              <thead><tr><th>Début (UTC)</th><th>Fin (UTC)</th><th>Minutes</th><th>Lignes</th><th>Source</th><th>Famille dominante</th><th></th></tr></thead>
               <tbody></tbody>
             </table></div>
             <div class="state" id="ia-inc-state"></div>
@@ -381,6 +402,7 @@
               <h2>Templates &amp; familles <span class="muted" id="ia-fam-count"></span></h2>
               <input type="text" id="ia-fam-q" placeholder="Rechercher un template, une famille…" style="height:32px;min-width:260px;">
             </div>
+            <p class="note" style="margin:0 0 10px;">Clusters : regroupement TF-IDF + K-Means des templates Drain3. Les noms de familles ont été proposés automatiquement par un LLM à partir des templates les plus fréquents : ce sont des aides à la lecture, non validées par un expert. « Logs » lance une recherche textuelle approchée dans l'Explorateur.</p>
             <div id="ia-fam-tree" class="ia-tree"></div>
             <div class="state" id="ia-fam-state"></div>
           </div>
@@ -395,7 +417,7 @@
               <button id="ia-ask" class="btn primary">Demander</button>
             </div>
             <div id="ia-answer" class="ia-answer" hidden></div>
-            <div class="empty-note">Réponses expérimentales : chaque chiffre est vérifié contre les sorties SQL ; les requêtes sont limitées aux tables autorisées.</div>
+            <div class="empty-note">Réponses expérimentales (LLM + RAG). Le badge « vérifié » indique que chaque nombre de la réponse figure dans les résultats SQL ou les documents ; il ne garantit pas que la requête SQL réponde exactement à la question : relire le SQL affiché.</div>
           </div>
         </div>
 
