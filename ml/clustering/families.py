@@ -10,8 +10,16 @@ Sortie : parquet /data/bgl/ml/template_clusters/clusters.parquet
          + table bgl.template_clusters recreee
          + ml/clustering/families_metrics.json
 
-Stage : all (unique)
-Env   : IMPALA_HOST, IMPALA_PORT, WEBHDFS_URL, WEBHDFS_DATANODE_HOST
+Modes :
+  (defaut)  : KMeans k=15..25 sur les centroides de clusters.
+  --frozen  : applique l'affectation cluster -> famille figee dans
+              ml/clustering/family_assignment.csv (utilise par le DAG).
+              Le KMeans des familles (silhouette ~0,07) n'est pas stable
+              d'une version de scikit-learn/numpy a l'autre ; figer
+              l'affectation garde les familles nommees coherentes.
+              Libelles, statistiques et silhouette sont recalcules.
+Env   : IMPALA_HOST, IMPALA_PORT, WEBHDFS_URL, WEBHDFS_DATANODE_HOST,
+        ML_METRICS_DIR
 """
 
 import json
@@ -28,6 +36,7 @@ sys.path.insert(
 )
 from train_iforest import (  # noqa: E402
     impala_connect,
+    metrics_path,
     webhdfs_write_file,
 )
 
@@ -49,8 +58,9 @@ from cluster_templates import (  # noqa: E402
 )
 
 CLUSTERS_TABLE = "bgl.template_clusters"
-METRICS_PATH = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "families_metrics.json"
+
+ASSIGNMENT_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "family_assignment.csv"
 )
 
 K_MIN, K_MAX = 15, 25
@@ -58,7 +68,7 @@ TOP_TERMS_FAMILY = 4
 RANDOM_STATE = 42
 
 
-def stage_all():
+def stage_all(frozen=False):
     from sklearn.cluster import KMeans
     from sklearn.feature_extraction.text import TfidfVectorizer
     from sklearn.metrics import silhouette_score
@@ -94,25 +104,40 @@ def stage_all():
     norms = np.linalg.norm(C, axis=1, keepdims=True)
     C = C / np.maximum(norms, 1e-12)
 
-    # selection k par silhouette sur les centroïdes
-    sil = {}
-    for k in range(K_MIN, K_MAX + 1):
-        km = KMeans(n_clusters=k, n_init=10, random_state=RANDOM_STATE)
-        lab = km.fit_predict(C)
-        s = silhouette_score(C, lab)
-        sil[k] = float(s)
-        print(f"[families] k={k} silhouette={s:.4f}")
-    best_k = max(sil, key=sil.get)
-    print(f"[families] k retenu = {best_k} (silhouette {sil[best_k]:.4f})")
+    if frozen:
+        fixed = pd.read_csv(ASSIGNMENT_PATH)
+        c2fam = dict(zip(fixed["cluster_id"], fixed["family_id"]))
+        missing = [c for c in clusters if c not in c2fam]
+        if missing:
+            raise RuntimeError(
+                f"{len(missing)} clusters absents de family_assignment.csv "
+                f"(ex. {missing[:5]}) : relancer families.py sans --frozen")
+        clab = np.array([c2fam[c] for c in clusters])
+        best_k = int(len(set(clab)))
+        sil = {best_k: float(silhouette_score(C, clab))}
+        print(f"[families] affectation figee : {best_k} familles "
+              f"(silhouette {sil[best_k]:.4f})")
+    else:
+        # selection k par silhouette sur les centroïdes
+        sil = {}
+        for k in range(K_MIN, K_MAX + 1):
+            km = KMeans(n_clusters=k, n_init=10, random_state=RANDOM_STATE)
+            lab = km.fit_predict(C)
+            s = silhouette_score(C, lab)
+            sil[k] = float(s)
+            print(f"[families] k={k} silhouette={s:.4f}")
+        best_k = max(sil, key=sil.get)
+        print(f"[families] k retenu = {best_k} "
+              f"(silhouette {sil[best_k]:.4f})")
 
-    km = KMeans(n_clusters=best_k, n_init=10, random_state=RANDOM_STATE)
-    clab = km.fit_predict(C)
-    c2fam = dict(zip(clusters, clab))
+        km = KMeans(n_clusters=best_k, n_init=10, random_state=RANDOM_STATE)
+        clab = km.fit_predict(C)
+        c2fam = dict(zip(clusters, clab))
     df["family_id"] = df["cluster_id"].map(c2fam)
 
     # libelle famille = top termes de la moyenne tfidf des templates
     fam_terms = {}
-    for f in range(best_k):
+    for f in sorted(set(int(x) for x in clab)):
         m = (df["family_id"] == f).to_numpy()
         centroid = np.asarray(X[m].mean(axis=0)).ravel()
         top = terms[np.argsort(centroid)[-TOP_TERMS_FAMILY:][::-1]]
@@ -134,7 +159,8 @@ def stage_all():
 
     metrics = {
         "n_clusters": int(len(clusters)),
-        "k_tested": list(range(K_MIN, K_MAX + 1)),
+        "assignment": "frozen" if frozen else "kmeans",
+        "k_tested": sorted(sil),
         "silhouette_scores": {str(k): v for k, v in sil.items()},
         "k_selected": int(best_k),
         "silhouette": float(sil[best_k]),
@@ -142,9 +168,11 @@ def stage_all():
             "total_cnt", ascending=False
         ).to_dict("records"),
     }
-    with open(METRICS_PATH, "w", encoding="utf-8") as f:
+    out_path = metrics_path("clustering", "families_metrics.json",
+                            write=True)
+    with open(out_path, "w", encoding="utf-8") as f:
         json.dump(metrics, f, indent=2, ensure_ascii=False, default=str)
-    print("[families] metriques -> ml/clustering/families_metrics.json")
+    print(f"[families] metriques -> {out_path}")
 
     # reecriture parquet + table
     out = df[
@@ -189,7 +217,7 @@ def recreate_clusters_table():
 
 def main():
     t0 = time.time()
-    stage_all()
+    stage_all(frozen="--frozen" in sys.argv[1:])
     print(f"[families] termine en {time.time() - t0:.1f}s")
 
 

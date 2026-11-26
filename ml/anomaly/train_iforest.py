@@ -31,6 +31,26 @@ import numpy as np
 import pandas as pd
 from impala.dbapi import connect
 
+ML_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def metrics_path(module, name="metrics.json", write=False):
+    """Chemin d'un fichier de metriques.
+
+    Sans ML_METRICS_DIR : ml/<module>/<name> (depot).
+    Avec ML_METRICS_DIR : <ML_METRICS_DIR>/<module>/<name> ; en lecture,
+    repli sur le depot si le fichier n'y a pas encore ete produit.
+    """
+    repo = os.path.join(ML_ROOT, module, name)
+    base = os.environ.get("ML_METRICS_DIR")
+    if not base:
+        return repo
+    out = os.path.join(base, module, name)
+    if write:
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        return out
+    return out if os.path.exists(out) else repo
+
 IMPALA_HOST = os.environ.get("IMPALA_HOST", "localhost")
 IMPALA_PORT = int(os.environ.get("IMPALA_PORT", "21050"))
 WEBHDFS_URL = os.environ.get("WEBHDFS_URL", "http://localhost:9870").rstrip("/")
@@ -536,12 +556,10 @@ def stage_train():
         calendar.timegm((2005, 12, 1, 16, 35, 0, 0, 0, 0)) // 60
     )
 
-    with open(
-        os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                     "metrics.json"), "w", encoding="utf-8"
-    ) as f:
+    out_path = metrics_path("anomaly", write=True)
+    with open(out_path, "w", encoding="utf-8") as f:
         json.dump(metrics, f, indent=2, ensure_ascii=False, default=str)
-    print("[train] metriques -> ml/anomaly/metrics.json")
+    print(f"[train] metriques -> {out_path}")
 
     print("\n=== METRIQUES IF (test, minutes actives, seuil F1-max) ===")
     m = metrics["isolation_forest"]

@@ -1066,6 +1066,7 @@ function switchView(name) {
   state.view = name;
   document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + name));
+  document.body.classList.toggle("no-filterbar", name === "ia");
   if (name === "streaming") startSmPolling(); else stopSmPolling();
   // redraw after the view becomes visible (clientWidth > 0)
   requestAnimationFrame(() => loadCurrentView());
@@ -1122,6 +1123,7 @@ window.addEventListener("resize", () => {
   resizeTimer = setTimeout(() => {
     if (state.view === "overview") loadOverview().catch(() => {});
     else if (state.view === "analytics") loadAnalytics().catch(() => {});
+    else if (state.view === "ia" && ia.tab === "anomalies") iaDrawChart();
   }, 200);
 });
 
@@ -1131,9 +1133,14 @@ window.addEventListener("resize", () => {
   await Promise.allSettled([loadMeta(), loadOptions(), loadHealth()]);
   syncFilterInputs();
   const h = (location.hash || "").slice(1);
-  const [hv, ht] = h.split("/");
+  const [hv, ht, hd, hm] = h.split("/");
   if (hv === "ia") {
     window.__iaTab = ht;
+    // lien direct : #ia/anomalies/AAAA-MM-JJ[/HH:MM]
+    if (/^\d{4}-\d{2}-\d{2}$/.test(hd || "")) {
+      ia.mode = "minutes"; ia.day = hd;
+      if (/^\d{2}:\d{2}$/.test(hm || "")) window.__iaMinute = `${hd}T${hm}:00`;
+    }
     switchView("ia");
   } else if (hv) {
     switchView(hv);
@@ -1144,7 +1151,8 @@ window.addEventListener("resize", () => {
 
 /* ---------------- IA view ---------------- */
 
-const ia = { tab: "anomalies", points: [], famData: null, famLoaded: false };
+const ia = { tab: "anomalies", mode: "days", day: null, days: null, points: [],
+  threshold: null, famData: null, famLoaded: false };
 
 const IA_ALERT_COLOR = { none: "#D7DCEF", fatal: "#E0604F", if: "#F2A93B", both: "#9B8AFB" };
 const IA_ALERT_LABEL = { none: "—", fatal: "FATAL", if: "IF", both: "les deux" };
@@ -1156,107 +1164,206 @@ function loadIA() {
     ia.tab = window.__iaTab;
     window.__iaTab = null;
   }
-  history.replaceState(null, "", "#ia/" + ia.tab);
+  history.replaceState(null, "", "#ia/" + ia.tab +
+    (ia.tab === "anomalies" && ia.mode === "minutes" && ia.day ? "/" + ia.day : ""));
   document.querySelectorAll(".ia-tab").forEach((b) =>
     b.classList.toggle("active", b.dataset.it === ia.tab));
   document.querySelectorAll(".ia-pane").forEach((p) =>
     p.hidden = p.id !== "ia-pane-" + ia.tab);
-  ({ anomalies: iaLoadAnomalies, incidents: iaLoadIncidents,
+  return Promise.resolve(({ anomalies: iaLoadAnomalies, incidents: iaLoadIncidents,
      families: iaLoadFamilies, assistant: iaLoadAssistant,
-     eval: iaLoadEval })[ia.tab]().catch((e) => toast(e.message));
+     eval: iaLoadEval })[ia.tab]()).catch((e) => toast(e.message));
 }
 
-/* ---- anomalies : frise + détail minute ---- */
+/* ---- anomalies : frise par jour -> minutes d'un jour -> détail ---- */
+
+const IA_DAY_MS = 86400000;
+
+function iaDayKey(ms) { return new Date(ms).toISOString().slice(0, 10); }
+function iaFmtDay(d) { const [y, m, j] = String(d).split("-"); return `${j}/${m}/${y}`; }
+function iaScore(v) { return v == null ? "–" : Number(v).toFixed(2); }
 
 async function iaLoadAnomalies() {
+  if (ia.mode === "minutes" && ia.day) return iaOpenDay(ia.day);
+  return iaLoadDays();
+}
+
+async function iaLoadDays() {
+  ia.mode = "days"; ia.day = null;
+  if (ia.tab === "anomalies") history.replaceState(null, "", "#ia/anomalies");
+  iaSyncHeader();
   const params = {};
   const f = $("ia-from").value, t = $("ia-to").value;
   if (f) params.from = f;
   if (t) params.to = t;
   chartState("ia-chart", "loading");
   try {
-    const d = obj(await api("/api/ia/anomalies", params));
-    ia.points = arr(d.points);
+    const d = obj(await api("/api/ia/daily", params));
+    ia.days = arr(d.days);
+    ia.threshold = d.threshold;
     iaDrawChart();
-    if (!ia.points.length)
+    if (!ia.days.length)
       chartState("ia-chart", "empty", "Aucune minute active sur cette période.");
   } catch (e) {
-    chartState("ia-chart", "error", e.message, iaLoadAnomalies);
+    chartState("ia-chart", "error", e.message, iaLoadDays);
   }
 }
 
+async function iaOpenDay(day) {
+  ia.mode = "minutes"; ia.day = day;
+  history.replaceState(null, "", "#ia/anomalies/" + day);
+  iaSyncHeader();
+  chartState("ia-chart", "loading");
+  try {
+    const d = obj(await api("/api/ia/minutes", { day }));
+    ia.points = arr(d.points);
+    if (d.threshold != null) ia.threshold = d.threshold;
+    iaDrawChart();
+    if (!ia.points.length)
+      chartState("ia-chart", "empty", "Aucune minute active ce jour-là.");
+    if (window.__iaMinute) { const m = window.__iaMinute; window.__iaMinute = null; iaShowMinute(m); }
+  } catch (e) {
+    chartState("ia-chart", "error", e.message, () => iaOpenDay(day));
+  }
+}
+
+function iaBackToDays() {
+  $("ia-minute-card").hidden = true;
+  if (ia.days && ia.days.length) {
+    ia.mode = "days"; ia.day = null;
+    history.replaceState(null, "", "#ia/anomalies");
+    iaSyncHeader();
+    iaDrawChart();
+  } else {
+    iaLoadDays();
+  }
+}
+
+function iaSyncHeader() {
+  const minutes = ia.mode === "minutes";
+  $("ia-back").hidden = !minutes;
+  $("ia-chart-sub").textContent = minutes
+    ? `— minutes actives du ${iaFmtDay(ia.day)} (anomaly_score par minute)`
+    : "— anomaly_score maximal par jour (IsolationForest, expérimental)";
+  $("ia-chart-hint").textContent = minutes
+    ? "Cliquer sur une minute pour afficher son détail et le top 5 des templates."
+    : "Cliquer sur un jour pour afficher ses minutes.";
+}
+
+/* Barres sur un axe temporel continu : jours (vue par défaut) ou
+   minutes d'un jour (zoom). Axe Y à 2 décimales, ligne de seuil IF. */
 function iaDrawChart() {
   const canvas = $("ia-chart");
   const m = chartCtx(canvas);
   if (!m) { requestAnimationFrame(iaDrawChart); return; }
   const { ctx, w, h } = m;
   ctx.clearRect(0, 0, w, h);
-  const pts = ia.points;
-  if (!pts.length) { chartState("ia-chart", "empty"); return; }
+  const minutes = ia.mode === "minutes";
+  const items = minutes
+    ? ia.points.map((p) => ({ x: Date.parse(p.t + "Z"), score: p.score || 0, alert: p.alert, src: p }))
+    : (ia.days || []).map((d) => ({ x: Date.parse(d.d + "T00:00:00Z"), score: d.max_score || 0, alert: d.alert, src: d }));
+  if (!items.length) { chartState("ia-chart", "empty"); return; }
   chartState("ia-chart", null);
-  const padL = 52, padR = 14, padT = 16, padB = 30;
+
+  const padL = 52, padR = 16, padT = 16, padB = 34;
   const iw = w - padL - padR, ih = h - padT - padB;
-  const max = niceMax(Math.max(...pts.map((p) => p.score || 0), 0.01));
-  const n = pts.length;
-  // downsample à ~1400 barres : on garde le max score et l'alerte
-  // prioritaire (both > fatal > if > none)
-  const NB = Math.min(n, 1400);
-  const buckets = [];
-  const per = Math.ceil(n / NB);
-  const rank = { none: 0, if: 1, fatal: 2, both: 3 };
-  for (let i = 0; i < n; i += per) {
-    const slice = pts.slice(i, Math.min(i + per, n));
-    let best = slice[0];
-    for (const p of slice) {
-      if ((p.score || 0) > (best.score || 0) ||
-          (rank[p.alert] > rank[best.alert] &&
-           (p.score || 0) >= (best.score || 0) * 0.5)) best = p;
-    }
-    buckets.push(best);
+  const thr = ia.threshold;
+  const top = Math.max(...items.map((i) => i.score), thr || 0, 0.01);
+  const max = Math.ceil(top / 0.2 + 1e-9) * 0.2;  // graduations tous les 0,20
+
+  // domaine X : 24 h du jour zoomé, ou du premier au dernier jour
+  let x0, x1, unit;
+  if (minutes) {
+    x0 = Date.parse(ia.day + "T00:00:00Z"); x1 = x0 + IA_DAY_MS; unit = 60000;
+  } else {
+    x0 = Math.min(...items.map((i) => i.x)); x1 = Math.max(...items.map((i) => i.x)) + IA_DAY_MS; unit = IA_DAY_MS;
   }
-  const slot = iw / buckets.length;
-  const bw = Math.max(1, slot * 0.7);
-  drawGrid(ctx, w, h, padL, padR, padT, padB, max);
+  const nSlots = Math.max(1, Math.round((x1 - x0) / unit));
+  const slot = iw / nSlots;
+  const bw = Math.max(minutes ? 1.5 : 2, slot * (minutes ? 1 : 0.75));
+  const px = (x) => padL + ((x - x0) / unit) * slot;
+  const py = (v) => padT + ih - (v / max) * ih;
+
+  // grille + axe Y (2 décimales)
+  ctx.font = "10.5px Inter, Segoe UI, sans-serif";
+  ctx.lineWidth = 1;
+  const nTicks = Math.round(max / 0.2);
+  for (let g = 0; g <= nTicks; g++) {
+    const v = max * (1 - g / nTicks);
+    const gy = py(v);
+    ctx.strokeStyle = "#EDF0F8";
+    ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(w - padR, gy); ctx.stroke();
+    ctx.fillStyle = "#67718F";
+    ctx.fillText(v.toFixed(2).replace(".", ","), 10, gy + 3.5);
+  }
+
+  // axe X
   ctx.fillStyle = "#67718F";
-  ctx.font = "10.5px Inter, sans-serif";
-  const step = Math.max(1, Math.ceil(buckets.length / 8));
-  buckets.forEach((p, i) => {
-    if (i % step) return;
-    const lbl = String(p.t || "").slice(5, 16).replace("T", " ");
-    ctx.save(); ctx.translate(padL + i * slot + bw / 2, h - 10);
-    ctx.rotate(-0.6); ctx.fillText(lbl, 0, 0); ctx.restore();
+  if (minutes) {
+    for (let hh = 0; hh <= 24; hh += 3) {
+      const x = padL + (hh * 60) * slot;
+      ctx.fillText(String(hh).padStart(2, "0") + "h", Math.min(x - 8, w - padR - 20), h - 12);
+    }
+  } else {
+    const step = Math.max(1, Math.ceil(nSlots / 10));
+    for (let i = 0; i < nSlots; i += step) {
+      const lbl = iaFmtDay(iaDayKey(x0 + i * unit)).slice(0, 5);
+      ctx.fillText(lbl, padL + i * slot, h - 12);
+    }
+  }
+
+  // barres
+  items.forEach((it) => {
+    const x = px(it.x) + (minutes ? 0 : (slot - bw) / 2);
+    const y = py(it.score);
+    ctx.fillStyle = IA_ALERT_COLOR[it.alert] || IA_ALERT_COLOR.none;
+    ctx.fillRect(x, y, bw, Math.max(padT + ih - y, 1));
   });
-  canvas._buckets = buckets;
-  canvas._geom = { padL, slot, bw, ih, padT, max, per };
-  buckets.forEach((p, i) => {
-    const bh = ((p.score || 0) / max) * ih;
-    const bx = padL + i * slot + (slot - bw) / 2;
-    const by = padT + ih - Math.max(bh, p.alert !== "none" ? 2 : 0);
-    ctx.fillStyle = IA_ALERT_COLOR[p.alert] || IA_ALERT_COLOR.none;
-    ctx.fillRect(bx, by, bw, Math.max(bh, 1));
-  });
+
+  // seuil IF
+  if (thr != null) {
+    const ty = py(thr);
+    ctx.save();
+    ctx.strokeStyle = "#3B4766"; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(padL, ty); ctx.lineTo(w - padR, ty); ctx.stroke();
+    ctx.restore();
+  }
+  $("ia-thr-label").textContent = thr != null
+    ? `seuil IF (${iaScore(thr).replace(".", ",")})` : "seuil IF indisponible";
+
+  // survol / clic : élément le plus proche dans un rayon de 6 px
+  const pick = (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    let best = null, bd = Infinity;
+    for (const it of items) {
+      const cx = px(it.x) + (minutes ? bw / 2 : slot / 2);
+      const dd = Math.abs(cx - mx);
+      if (dd < bd) { bd = dd; best = it; }
+    }
+    return bd <= Math.max(6, slot / 2) ? best : null;
+  };
   const tip = getTip(canvas);
   canvas.onmousemove = (e) => {
-    const rect = canvas.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const idx = Math.floor((mx - padL) / slot);
-    const p = buckets[idx];
-    if (p && idx >= 0 && idx < buckets.length) {
-      tip.style.display = "block";
-      tip.style.left = Math.min(padL + idx * slot, w - 190) + "px";
-      tip.style.top = "8px";
-      tip.innerHTML = `<b>${esc(String(p.t).slice(0, 19).replace("T", " "))}</b><br>` +
-        `score ${Number(p.score).toFixed(4)} — ${IA_ALERT_LABEL[p.alert]}<br>` +
-        `${fmt(p.total)} lignes`;
-      canvas.style.cursor = "pointer";
-    } else { tip.style.display = "none"; canvas.style.cursor = "default"; }
+    const it = pick(e);
+    if (!it) { tip.style.display = "none"; canvas.style.cursor = "default"; return; }
+    const s = it.src;
+    tip.style.display = "block";
+    tip.style.left = Math.min(Math.max(px(it.x) - 60, 0), w - 220) + "px";
+    tip.style.top = "8px";
+    tip.innerHTML = minutes
+      ? `<b>${esc(String(s.t).slice(0, 16).replace("T", " "))}</b><br>` +
+        `score ${iaScore(s.score)} — ${IA_ALERT_LABEL[s.alert]}<br>${fmt(s.total)} lignes`
+      : `<b>${esc(iaFmtDay(s.d))}</b><br>score max ${iaScore(s.max_score)} — ${IA_ALERT_LABEL[s.alert]}<br>` +
+        `${fmt(s.minutes)} minutes actives, ${fmt(s.alert_minutes)} en alerte<br>${fmt(s.lines)} lignes`;
+    canvas.style.cursor = "pointer";
   };
   canvas.onclick = (e) => {
-    const rect = canvas.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const idx = Math.floor((mx - padL) / slot);
-    const p = buckets[idx];
-    if (p) iaShowMinute(p.t);
+    const it = pick(e);
+    if (!it) return;
+    tip.style.display = "none";
+    if (minutes) iaShowMinute(it.src.t);
+    else { $("ia-minute-card").hidden = true; iaOpenDay(it.src.d); }
   };
   canvas.onmouseleave = () => { tip.style.display = "none"; };
 }
@@ -1264,7 +1371,7 @@ function iaDrawChart() {
 async function iaShowMinute(ts) {
   const card = $("ia-minute-card");
   card.hidden = false;
-  $("ia-minute-ts").textContent = String(ts).slice(0, 19).replace("T", " ");
+  $("ia-minute-ts").textContent = String(ts).slice(0, 16).replace("T", " ");
   $("ia-minute-info").innerHTML =
     `<div class="state show"><div class="spinner"></div>Chargement…</div>`;
   const tb = document.querySelector("#ia-minute-tpl tbody");
@@ -1282,7 +1389,8 @@ async function iaShowMinute(ts) {
       `<div class="qrow"><span class="k">Total lignes</span><span class="v">${fmt(d.total)}</span></div>`,
       `<div class="qrow"><span class="k">Part FATAL</span><span class="v">${rateStr((d.fatal_part || 0) * 100)}</span></div>`,
       `<div class="qrow"><span class="k">Part ERROR</span><span class="v">${rateStr((d.error_part || 0) * 100)}</span></div>`,
-      `<div class="qrow"><span class="k">anomaly_score</span><span class="v">${Number(d.anomaly_score || 0).toFixed(4)}</span></div>`,
+      `<div class="qrow"><span class="k">anomaly_score</span><span class="v">${Number(d.anomaly_score || 0).toFixed(4)}` +
+        (d.threshold != null ? ` <span class="muted">(seuil ${Number(d.threshold).toFixed(4)})</span>` : "") + `</span></div>`,
       `<div class="qrow"><span class="k">Split</span><span class="v">${esc(d.split || "–")}</span></div>`,
       `<div class="qrow"><span class="k">Événement étiqueté</span><span class="v">${d.has_label_event ? "oui" : "non"}</span></div>`,
     ].join("");
@@ -1292,7 +1400,8 @@ async function iaShowMinute(ts) {
       return `<tr><td class="content-cell">${esc(tt.template)}</td>` +
         `<td>${esc(tt.component)}</td><td>${fmt(tt.cnt)}</td>` +
         `<td>${esc(tt.family || "–")}</td></tr>`;
-    }).join("") : `<tr><td colspan="4" class="empty-note">Aucun template (table minute_templates pas encore disponible).</td></tr>`;
+    }).join("") : `<tr><td colspan="4" class="empty-note">Aucun template pour cette minute.</td></tr>`;
+    card.scrollIntoView({ behavior: "smooth", block: "nearest" });
   } catch (e) {
     $("ia-minute-info").innerHTML =
       `<div class="state show error">Erreur : ${esc(e.message)}</div>`;
@@ -1508,7 +1617,8 @@ function fmtNum(v) {
 
 document.querySelectorAll(".ia-tab").forEach((b) =>
   b.addEventListener("click", () => { ia.tab = b.dataset.it; loadIA(); }));
-$("ia-apply").addEventListener("click", iaLoadAnomalies);
+$("ia-apply").addEventListener("click", () => { $("ia-minute-card").hidden = true; iaLoadDays(); });
+$("ia-back").addEventListener("click", iaBackToDays);
 $("ia-inc-reload").addEventListener("click", iaLoadIncidents);
 $("ia-fam-q").addEventListener("input", () =>
   iaRenderFamilies($("ia-fam-q").value.trim().toLowerCase()));

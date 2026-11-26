@@ -1,12 +1,23 @@
-"""DAG ML — detection d'anomalies + clustering de templates.
+"""DAG ML — detection d'anomalies + templates, clusters et familles.
 
-Taches :
+Taches (executees une par une, max_active_tasks=1, pour rester dans la
+limite memoire du scheduler) :
   extract_features -> train_score_iforest -> refresh_impala
-  build_templates  -> cluster_templates -> refresh_templates
+  build_templates -> cluster_templates -> build_families
+                  -> name_families -> refresh_templates
+  build_templates -> build_minute_templates
+
+Les familles sont figees : build_families applique l'affectation
+cluster -> famille de ml/clustering/family_assignment.csv (le KMeans des
+familles varie selon les versions de scikit-learn/numpy) et name_families
+reprend les noms de ml/clustering/families_metrics.json (aucun appel LLM).
+La table bgl.template_clusters reste ainsi identique d'un run a l'autre.
+
+Les scripts ml/ sont montes en lecture seule dans le scheduler
+(/opt/airflow/ml) ; les metrics.json produits par le DAG sont ecrits dans
+ML_METRICS_DIR (dans le conteneur), le depot n'est pas modifie.
 
 Declenchement manuel uniquement (schedule=None).
-Les scripts ml/ sont montes dans le conteneur scheduler via
-/opt/airflow/ml (voir docker/airflow/docker-compose.yml).
 """
 
 from airflow import DAG
@@ -19,7 +30,20 @@ ML_ENV = {
     "WEBHDFS_URL": "http://namenode:9870",
     "WEBHDFS_DATANODE_HOST": "datanode:9864",
     "PARQUET_DIR": "/tmp/bgl_pq_v2",
+    "ML_METRICS_DIR": "/tmp/bgl_ml_metrics",
 }
+
+ML = "/opt/airflow/ml"
+
+
+def task(task_id, cmd):
+    return BashOperator(
+        task_id=task_id,
+        bash_command=f"python {ML}/{cmd}",
+        env=ML_ENV,
+        append_env=True,
+    )
+
 
 with DAG(
     dag_id="bgl_ml_pipeline",
@@ -27,59 +51,30 @@ with DAG(
     start_date=datetime(2026, 1, 1),
     schedule=None,
     catchup=False,
+    max_active_tasks=1,
     tags=["bgl", "ml", "anomaly", "templates"],
 ) as dag:
-    extract_features = BashOperator(
-        task_id="extract_features",
-        bash_command="python /opt/airflow/ml/anomaly/train_iforest.py extract",
-        env=ML_ENV,
-    )
+    extract_features = task(
+        "extract_features", "anomaly/train_iforest.py extract")
+    train_score_iforest = task(
+        "train_score_iforest", "anomaly/train_iforest.py train")
+    refresh_impala = task(
+        "refresh_impala", "anomaly/train_iforest.py refresh")
 
-    train_score_iforest = BashOperator(
-        task_id="train_score_iforest",
-        bash_command="python /opt/airflow/ml/anomaly/train_iforest.py train",
-        env=ML_ENV,
-    )
-
-    refresh_impala = BashOperator(
-        task_id="refresh_impala",
-        bash_command="python /opt/airflow/ml/anomaly/train_iforest.py refresh",
-        env=ML_ENV,
-    )
-
-    build_templates = BashOperator(
-        task_id="build_templates",
-        bash_command=(
-            "python /opt/airflow/ml/templates/drain_templates.py "
-            "all --source hdfs"
-        ),
-        env=ML_ENV,
-    )
-
-    cluster_templates = BashOperator(
-        task_id="cluster_templates",
-        bash_command=(
-            "python /opt/airflow/ml/clustering/cluster_templates.py all"
-        ),
-        env=ML_ENV,
-    )
-
-    refresh_templates = BashOperator(
-        task_id="refresh_templates",
-        bash_command=(
-            "python /opt/airflow/ml/templates/drain_templates.py refresh"
-        ),
-        env=ML_ENV,
-    )
-
-    build_minute_templates = BashOperator(
-        task_id="build_minute_templates",
-        bash_command=(
-            "python /opt/airflow/ml/templates/minute_templates.py"
-        ),
-        env=ML_ENV,
-    )
+    build_templates = task(
+        "build_templates", "templates/drain_templates.py all --source hdfs")
+    cluster_templates = task(
+        "cluster_templates", "clustering/cluster_templates.py all")
+    build_families = task(
+        "build_families", "clustering/families.py --frozen")
+    name_families = task(
+        "name_families", "clustering/name_families.py reuse")
+    refresh_templates = task(
+        "refresh_templates", "templates/drain_templates.py refresh")
+    build_minute_templates = task(
+        "build_minute_templates", "templates/minute_templates.py")
 
     extract_features >> train_score_iforest >> refresh_impala
-    build_templates >> cluster_templates >> refresh_templates
+    (build_templates >> cluster_templates >> build_families
+     >> name_families >> refresh_templates)
     build_templates >> build_minute_templates

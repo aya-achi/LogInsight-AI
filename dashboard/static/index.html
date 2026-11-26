@@ -331,11 +331,12 @@
         <div class="ia-pane" id="ia-pane-anomalies">
           <div class="card">
             <div class="table-head">
-              <h2>Frise des anomalies <span class="muted">— anomaly_score par minute active (IsolationForest, expérimental)</span></h2>
+              <h2>Frise des anomalies <span class="muted" id="ia-chart-sub">— anomaly_score maximal par jour (IsolationForest, expérimental)</span></h2>
               <div class="ia-filters">
                 <label>Du <input type="date" id="ia-from"></label>
                 <label>Au <input type="date" id="ia-to"></label>
                 <button id="ia-apply" class="btn primary" style="height:32px;">Appliquer</button>
+                <button id="ia-back" class="btn" style="height:32px;" hidden>← Retour aux jours</button>
               </div>
             </div>
             <div class="ia-legend">
@@ -343,9 +344,10 @@
               <span><i class="dot fatal"></i>règle FATAL</span>
               <span><i class="dot if"></i>IF seule</span>
               <span><i class="dot both"></i>les deux</span>
+              <span><i class="line thr"></i><span id="ia-thr-label">seuil IF</span></span>
             </div>
             <div class="chart-box" style="height:280px;"><canvas id="ia-chart"></canvas></div>
-            <div class="empty-note">Cliquer sur une minute pour afficher le détail et le top 5 des templates.</div>
+            <div class="empty-note" id="ia-chart-hint">Cliquer sur un jour pour afficher ses minutes.</div>
           </div>
           <div class="card" id="ia-minute-card" hidden>
             <h2>Détail de la minute <span class="muted" id="ia-minute-ts"></span></h2>

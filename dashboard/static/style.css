@@ -358,6 +358,9 @@ td.content-cell { white-space: normal; max-width: 440px; }
 .ia-legend .dot.fatal { background: #E0604F; }
 .ia-legend .dot.if { background: #F2A93B; }
 .ia-legend .dot.both { background: #9B8AFB; }
+.ia-legend .line.thr { display: inline-block; width: 16px; height: 0; border-top: 2px dashed #3B4766; margin-right: 5px; vertical-align: middle; }
+body.no-filterbar .filterbar,
+body.no-filterbar .cache-note { display: none; }
 .ia-tree { display: flex; flex-direction: column; gap: 8px; max-height: 70vh; overflow-y: auto; padding-right: 4px; }
 .ia-family, .ia-cluster { border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
 .ia-family > summary, .ia-cluster > summary {
@@ -384,3 +387,4 @@ td.content-cell { white-space: normal; max-width: 440px; }
 .card .qrow:last-child { border-bottom: none; }
 .card .qrow .k { color: var(--muted); }
 .card .qrow .v { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+#ia-back[hidden] { display: none; }

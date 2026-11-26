@@ -796,9 +796,22 @@ def api_assistant():
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+# Store IA en memoire : charge au demarrage (thread de fond), puis toutes
+# les _IA_RELOAD_SECONDS secondes, ou via POST /api/ia/reload. Les routes
+# /api/ia/* lisent uniquement ce store (aucune requete Impala par clic).
+# Le store est reconstruit hors verrou puis remplace d'un bloc : les
+# lecteurs voient toujours une version complete ; si un rechargement
+# echoue (table en cours de reconstruction par le DAG), l'ancienne
+# version reste servie.
+_IA_RELOAD_SECONDS = int(os.environ.get("IA_RELOAD_SECONDS", "600"))
+_ia = {"loaded_at": None, "load_seconds": None, "last_error": None}
+_ia_load_lock = threading.Lock()   # un seul chargement a la fois
+
+_IA_ALERT_RANK = {"none": 0, "if": 1, "fatal": 2, "both": 3}
+
 
 def _ia_alert_source(fatal_part, is_anomaly):
-    """Origine de l'alerte : règle FATAL, IF seule, ou les deux."""
+    """Origine de l'alerte : regle FATAL, IF seule, ou les deux."""
     fatal = bool(fatal_part and fatal_part > 0)
     iff = bool(is_anomaly)
     if fatal and iff:
@@ -810,212 +823,340 @@ def _ia_alert_source(fatal_part, is_anomaly):
     return "none"
 
 
+def _iso(ws):
+    return ws.isoformat() if hasattr(ws, "isoformat") else str(ws)
+
+
+def _ia_threshold():
+    """Seuil IF lu dans ml/anomaly/metrics.json (aucun chiffre en dur)."""
+    mp = os.path.join(REPO_ROOT, "ml", "anomaly", "metrics.json")
+    try:
+        with open(mp, encoding="utf-8") as fh:
+            return json.load(fh).get("config", {}).get("threshold")
+    except (OSError, ValueError):
+        return None
+
+
+def _ia_build():
+    """Lit les 4 tables IA (une requete chacune) et calcule les vues."""
+    t0 = time.time()
+    _, rows = query(
+        "SELECT window_start, total, fatal_part, error_part, "
+        "anomaly_score, is_anomaly, has_label_event, split "
+        "FROM bgl.anomaly_scores ORDER BY window_start")
+    anomalies = []
+    for ws, total, fp, ep, score, is_anom, hl, split in rows:
+        ts = _iso(ws)
+        anomalies.append({
+            "t": ts, "total": total or 0, "fatal_part": fp,
+            "error_part": ep, "score": score,
+            "alert": _ia_alert_source(fp, is_anom),
+            "has_label": bool(hl), "split": split,
+        })
+
+    _, mrows = query(
+        "SELECT window_start, template_id, cnt "
+        "FROM bgl.minute_templates ORDER BY window_start, cnt DESC")
+    mt_by_min = {}
+    for ws, tid, cnt in mrows:
+        mt_by_min.setdefault(_iso(ws), []).append((cnt or 0, tid))
+
+    _, trows = query(
+        "SELECT template_id, template, component, cnt, labeled_cnt, "
+        "top_label FROM bgl.log_templates")
+    tpl_info = {
+        tid: {"template_id": tid, "template": tpl, "component": comp,
+              "cnt": cnt, "labeled_cnt": lc, "top_label": tl}
+        for tid, tpl, comp, cnt, lc, tl in trows
+    }
+
+    _, crows = query(
+        "SELECT template_id, family_id, family_name, family_label, "
+        "cluster_id, top_terms FROM bgl.template_clusters")
+    tpl_fam = {
+        tid: {"family_id": fid, "family_name": fname or flabel,
+              "family_label": flabel, "cluster_id": cid,
+              "top_terms": tterms}
+        for tid, fid, fname, flabel, cid, tterms in crows
+    }
+
+    # detail minute (top 5) ; volume par famille sur toutes les lignes
+    minute_detail, fam_vol_by_min = {}, {}
+    for ts, lst in mt_by_min.items():
+        fv = {}
+        for cnt, tid in lst:
+            fn = (tpl_fam.get(tid) or {}).get("family_name") or "?"
+            fv[fn] = fv.get(fn, 0) + cnt
+        fam_vol_by_min[ts] = fv
+        minute_detail[ts] = [
+            {"template": tpl_info.get(tid, {}).get("template"),
+             "component": tpl_info.get(tid, {}).get("component"),
+             "cnt": cnt,
+             "family": tpl_fam.get(tid, {}).get("family_name"),
+             "cluster_id": tpl_fam.get(tid, {}).get("cluster_id")}
+            for cnt, tid in lst[:5]
+        ]
+
+    # agregat journalier
+    minutes_by_day, daily_map = {}, {}
+    for a in anomalies:
+        day = a["t"][:10]
+        minutes_by_day.setdefault(day, []).append(a)
+        d = daily_map.get(day)
+        if d is None:
+            d = daily_map[day] = {"d": day, "max_score": 0.0,
+                                  "alert": "none", "minutes": 0,
+                                  "alert_minutes": 0, "lines": 0}
+        d["minutes"] += 1
+        d["lines"] += a["total"]
+        d["max_score"] = max(d["max_score"], a["score"] or 0)
+        if a["alert"] != "none":
+            d["alert_minutes"] += 1
+        # couleur du jour : FATAL et IF sur des minutes differentes
+        # comptent aussi comme « les deux »
+        if a["alert"] != "none" and a["alert"] != d["alert"]:
+            if d["alert"] == "none":
+                d["alert"] = a["alert"]
+            else:
+                d["alert"] = "both"
+    daily = sorted(daily_map.values(), key=lambda x: x["d"])
+
+    # incidents : minutes d'alerte separees de 120 s au plus
+    incidents, cur, prev_ts = [], None, None
+    for a in anomalies:
+        if a["alert"] == "none":
+            continue
+        ws = datetime.fromisoformat(a["t"])
+        if cur is None or (ws - prev_ts).total_seconds() > 120:
+            if cur:
+                incidents.append(cur)
+            cur = {"start": a["t"], "last": a["t"], "minutes": [a]}
+        else:
+            cur["minutes"].append(a)
+            cur["last"] = a["t"]
+        prev_ts = ws
+    if cur:
+        incidents.append(cur)
+    out_inc = []
+    for inc in incidents:
+        mins = inc["minutes"]
+        has_fatal = any(m["alert"] in ("fatal", "both") for m in mins)
+        has_if = any(m["alert"] in ("if", "both") for m in mins)
+        fam_vol = {}
+        for m in mins:
+            for fn, cnt in fam_vol_by_min.get(m["t"], {}).items():
+                fam_vol[fn] = fam_vol.get(fn, 0) + cnt
+        out_inc.append({
+            "start": inc["start"], "end": inc["last"],
+            "minutes": len(mins),
+            "total_lines": sum(m["total"] for m in mins),
+            "source": ("both" if has_fatal and has_if else
+                       "fatal" if has_fatal else "if"),
+            "dominant_family": (max(fam_vol.items(),
+                                    key=lambda kv: kv[1])[0]
+                                if fam_vol else None),
+        })
+
+    # hierarchie familles -> clusters -> templates
+    fams = {}
+    for tid, info in tpl_info.items():
+        fm = tpl_fam.get(tid)
+        if not fm:
+            continue
+        fid = fm["family_id"]
+        f = fams.setdefault(fid, {
+            "family_id": fid,
+            "family_name": fm["family_name"] or f"famille {fid}",
+            "family_label": fm["family_label"], "clusters": {},
+        })
+        c = f["clusters"].setdefault(fm["cluster_id"], {
+            "cluster_id": fm["cluster_id"],
+            "top_terms": fm["top_terms"], "templates": [],
+        })
+        c["templates"].append({k: info[k] for k in (
+            "template_id", "template", "component", "cnt",
+            "labeled_cnt", "top_label")})
+    fam_out = []
+    for f in fams.values():
+        for c in f["clusters"].values():
+            c["templates"].sort(key=lambda t: -(t["cnt"] or 0))
+        cl = sorted(f["clusters"].values(),
+                    key=lambda c: -sum(t["cnt"] or 0
+                                       for t in c["templates"]))
+        f["clusters"] = cl
+        f["n_templates"] = sum(len(c["templates"]) for c in cl)
+        f["total_cnt"] = sum(t["cnt"] or 0 for c in cl
+                             for t in c["templates"])
+        fam_out.append(f)
+    fam_out.sort(key=lambda f: -f["total_cnt"])
+
+    secs = time.time() - t0
+    store = {
+        "loaded_at": datetime.now(timezone.utc).isoformat(),
+        "load_seconds": round(secs, 2),
+        "last_error": None,
+        "threshold": _ia_threshold(),
+        "anomalies": anomalies,
+        "minutes_by_day": minutes_by_day,
+        "minute_index": {a["t"][:19]: a for a in anomalies},
+        "daily": daily,
+        "minute_detail": minute_detail,
+        "families": fam_out,
+        "incidents": out_inc,
+        "counts": {"anomaly_scores": len(anomalies),
+                   "minute_templates": len(mrows),
+                   "log_templates": len(tpl_info),
+                   "template_clusters": len(tpl_fam)},
+    }
+    print(f"[ia] store charge : {store['counts']}, {len(fam_out)} "
+          f"familles, {len(out_inc)} incidents ({secs:.1f}s)", flush=True)
+    return store
+
+
+def _ia_reload():
+    """Reconstruit le store ; garde l'ancien en cas d'echec."""
+    global _ia
+    with _ia_load_lock:
+        try:
+            _ia = _ia_build()
+        except Exception as e:  # Impala indisponible, table recreee...
+            _ia = dict(_ia, last_error=str(e))
+            print(f"[ia] chargement echoue : {e}", flush=True)
+            raise
+
+
+def _ia_store():
+    """Store courant ; premier appel bloquant si rien n'est charge."""
+    store = _ia
+    if store["loaded_at"] is None:
+        with _ia_load_lock:
+            store = _ia
+        if store["loaded_at"] is None:
+            _ia_reload()
+            store = _ia
+    return store
+
+
+def _ia_refresh_loop():
+    while True:
+        try:
+            _ia_reload()
+        except Exception:
+            pass
+        time.sleep(_IA_RELOAD_SECONDS)
+
+
+def _ia_start_background():
+    if os.environ.get("IA_PRELOAD", "1") != "0":
+        threading.Thread(target=_ia_refresh_loop, daemon=True,
+                         name="ia-store").start()
+
+
+def _ia_point(a):
+    return {k: a[k] for k in ("t", "total", "fatal_part", "error_part",
+                              "score", "alert", "has_label", "split")}
+
+
+def _ia_day_arg(name):
+    v = request.args.get(name, "").strip()
+    return v if re.match(r"^\d{4}-\d{2}-\d{2}$", v) else ""
+
+
+@app.route("/api/ia/status")
+def api_ia_status():
+    s = _ia
+    return jsonify({k: s.get(k) for k in (
+        "loaded_at", "load_seconds", "last_error", "counts")})
+
+
+@app.route("/api/ia/daily")
+def api_ia_daily():
+    """Score max par jour, couleur d'alerte du jour, seuil IF."""
+    s = _ia_store()
+    d_from, d_to = _ia_day_arg("from"), _ia_day_arg("to")
+    days = [d for d in s["daily"]
+            if (not d_from or d["d"] >= d_from)
+            and (not d_to or d["d"] <= d_to)]
+    return jsonify({"days": days, "threshold": s["threshold"],
+                    "loaded_at": s["loaded_at"]})
+
+
+@app.route("/api/ia/minutes")
+def api_ia_minutes():
+    """Minutes actives d'un jour (zoom depuis la vue journaliere)."""
+    s = _ia_store()
+    day = _ia_day_arg("day")
+    if not day:
+        return jsonify({"error": "parametre day invalide"}), 400
+    pts = [_ia_point(a) for a in s["minutes_by_day"].get(day, [])]
+    return jsonify({"day": day, "points": pts, "count": len(pts),
+                    "threshold": s["threshold"]})
+
+
 @app.route("/api/ia/anomalies")
 def api_ia_anomalies():
-    """anomaly_score par minute active + type d'alerte, filtre dates."""
-    def _compute():
-        where = ["1=1"]
-        d_from = request.args.get("from", "").strip()
-        d_to = request.args.get("to", "").strip()
-        if re.match(r"^\d{4}-\d{2}-\d{2}$", d_from):
-            where.append(f"window_start >= '{d_from} 00:00:00'")
-        if re.match(r"^\d{4}-\d{2}-\d{2}$", d_to):
-            where.append(f"window_start < '{d_to} 23:59:59'")
-        _, rows = query(
-            "SELECT window_start, total, fatal_part, error_part, "
-            "anomaly_score, is_anomaly, has_label_event "
-            "FROM bgl.anomaly_scores WHERE " + " AND ".join(where) +
-            " ORDER BY window_start")
-        pts = []
-        for r in rows:
-            ws, total, fp, ep, score, is_anom, hl = r
-            pts.append({
-                "t": ws.isoformat() if hasattr(ws, "isoformat") else str(ws),
-                "total": total,
-                "fatal_part": fp,
-                "error_part": ep,
-                "score": score,
-                "alert": _ia_alert_source(fp, is_anom),
-                "has_label": bool(hl),
-            })
-        return {"points": pts, "count": len(pts)}
-    return _json_cached(("resp:ia-anomalies",
-                         request.query_string.decode()), 120, _compute)
+    """Toutes les minutes actives (filtre Du/Au), depuis la memoire."""
+    s = _ia_store()
+    d_from, d_to = _ia_day_arg("from"), _ia_day_arg("to")
+    pts = [_ia_point(a) for a in s["anomalies"]
+           if (not d_from or a["t"][:10] >= d_from)
+           and (not d_to or a["t"][:10] <= d_to)]
+    return jsonify({"points": pts, "count": len(pts)})
 
 
 @app.route("/api/ia/minute")
 def api_ia_minute():
-    """Détail d'une minute + top 5 templates (minute_templates)."""
+    """Detail d'une minute + top 5 templates."""
+    s = _ia_store()
     ts = request.args.get("ts", "").strip()
     if not re.match(r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}", ts):
-        return jsonify({"error": "paramètre ts invalide"}), 400
-    ts_sql = ts.replace("T", " ")[:19]
-    _, rows = query(
-        "SELECT window_start, total, fatal_part, error_part, "
-        "anomaly_score, is_anomaly, has_label_event, split "
-        "FROM bgl.anomaly_scores WHERE window_start = "
-        f"'{ts_sql}' LIMIT 1")
-    if not rows:
+        return jsonify({"error": "parametre ts invalide"}), 400
+    key = ts.replace(" ", "T")[:19]
+    if len(key) == 16:
+        key += ":00"
+    a = s["minute_index"].get(key)
+    if a is None:
         return jsonify({"error": "minute introuvable"}), 404
-    ws, total, fp, ep, score, is_anom, hl, split = rows[0]
-    templates = []
-    try:
-        _, trows = query(
-            "SELECT lt.template, lt.component, mt.cnt, "
-            "tc.family_name, tc.cluster_id "
-            "FROM bgl.minute_templates mt "
-            "JOIN bgl.log_templates lt ON mt.template_id = lt.template_id "
-            "LEFT JOIN bgl.template_clusters tc "
-            "  ON mt.template_id = tc.template_id "
-            f"WHERE mt.window_start = '{ts_sql}' "
-            "ORDER BY mt.cnt DESC LIMIT 5")
-        templates = [
-            {"template": t, "component": c, "cnt": n,
-             "family": fam, "cluster_id": cid}
-            for t, c, n, fam, cid in trows
-        ]
-    except Exception:
-        templates = []
     return jsonify({
-        "window_start": ws.isoformat() if hasattr(ws, "isoformat")
-        else str(ws),
-        "total": total, "fatal_part": fp, "error_part": ep,
-        "anomaly_score": score, "is_anomaly": bool(is_anom),
-        "has_label_event": bool(hl), "split": split,
-        "alert": _ia_alert_source(fp, is_anom),
-        "top_templates": templates,
+        "window_start": a["t"], "total": a["total"],
+        "fatal_part": a["fatal_part"], "error_part": a["error_part"],
+        "anomaly_score": a["score"],
+        "is_anomaly": a["alert"] in ("if", "both"),
+        "has_label_event": a["has_label"], "split": a["split"],
+        "alert": a["alert"], "threshold": s["threshold"],
+        "top_templates": s["minute_detail"].get(a["t"], []),
     })
 
 
 @app.route("/api/ia/incidents")
 def api_ia_incidents():
-    """Alertes regroupées : minutes consécutives, écart ≤ 2 min."""
-    def _compute():
-        _, rows = query(
-            "SELECT window_start, total, fatal_part, anomaly_score, "
-            "is_anomaly FROM bgl.anomaly_scores "
-            "WHERE fatal_part > 0 OR is_anomaly "
-            "ORDER BY window_start")
-        alerts = []
-        for ws, total, fp, score, is_anom in rows:
-            alerts.append({
-                "t": ws, "total": total or 0,
-                "fatal": bool(fp and fp > 0),
-                "if": bool(is_anom),
-            })
-        # regroupement : écart ≤ 120 s entre window_start
-        incidents = []
-        cur = None
-        for a in alerts:
-            if cur is None or (a["t"] - cur["last"]).total_seconds() > 120:
-                if cur:
-                    incidents.append(cur)
-                cur = {"start": a["t"], "last": a["t"],
-                       "minutes": [a]}
-            else:
-                cur["minutes"].append(a)
-                cur["last"] = a["t"]
-        if cur:
-            incidents.append(cur)
-
-        # famille dominante par incident via minute_templates
-        fam_rows = []
-        try:
-            _, fam_rows = query(
-                "SELECT mt.window_start, tc.family_name, "
-                "SUM(mt.cnt) AS n "
-                "FROM bgl.minute_templates mt "
-                "JOIN bgl.template_clusters tc "
-                "  ON mt.template_id = tc.template_id "
-                "WHERE mt.window_start IN ("
-                "  SELECT window_start FROM bgl.anomaly_scores "
-                "  WHERE fatal_part > 0 OR is_anomaly) "
-                "GROUP BY mt.window_start, tc.family_name")
-        except Exception:
-            fam_rows = []
-        fam_by_minute = {}
-        for ws, fam, n in fam_rows:
-            fam_by_minute.setdefault(ws, []).append((fam or "?", n or 0))
-
-        out = []
-        for inc in incidents:
-            mins = inc["minutes"]
-            n = len(mins)
-            tot = sum(m["total"] for m in mins)
-            has_fatal = any(m["fatal"] for m in mins)
-            has_if = any(m["if"] for m in mins)
-            src = ("both" if has_fatal and has_if else
-                   "fatal" if has_fatal else "if")
-            # famille dominante = argmax des volumes sur les minutes
-            fam_vol = {}
-            for m in mins:
-                for fam, cnt in fam_by_minute.get(m["t"], []):
-                    fam_vol[fam] = fam_vol.get(fam, 0) + cnt
-            dom_fam = (max(fam_vol.items(), key=lambda kv: kv[1])[0]
-                       if fam_vol else None)
-            out.append({
-                "start": inc["start"].isoformat()
-                if hasattr(inc["start"], "isoformat")
-                else str(inc["start"]),
-                "end": inc["last"].isoformat()
-                if hasattr(inc["last"], "isoformat") else str(inc["last"]),
-                "minutes": n,
-                "total_lines": tot,
-                "source": src,
-                "dominant_family": dom_fam,
-            })
-        out.sort(key=lambda x: x["start"])
-        return {"incidents": out, "count": len(out)}
-    return _json_cached(("resp:ia-incidents",
-                         request.query_string.decode()), 300, _compute)
+    """Alertes regroupees : minutes consecutives, ecart <= 2 min."""
+    s = _ia_store()
+    return jsonify({"incidents": s["incidents"],
+                    "count": len(s["incidents"])})
 
 
 @app.route("/api/ia/families")
 def api_ia_families():
-    """Hiérarchie familles → clusters → templates (recherche côté client)."""
-    def _compute():
-        _, rows = query(
-            "SELECT tc.family_id, tc.family_name, tc.family_label, "
-            "tc.cluster_id, tc.top_terms, lt.template_id, lt.template, "
-            "lt.component, lt.cnt, lt.labeled_cnt, lt.top_label "
-            "FROM bgl.template_clusters tc "
-            "JOIN bgl.log_templates lt ON tc.template_id = lt.template_id "
-            "ORDER BY tc.family_id, tc.cluster_id, lt.cnt DESC")
-        fams = {}
-        for (fid, fname, flabel, cid, tterms, tid, tpl, comp, cnt, lc,
-             tl) in rows:
-            f = fams.setdefault(fid, {
-                "family_id": fid,
-                "family_name": fname or flabel or f"famille {fid}",
-                "family_label": flabel,
-                "clusters": {},
-            })
-            c = f["clusters"].setdefault(cid, {
-                "cluster_id": cid, "top_terms": tterms, "templates": [],
-            })
-            c["templates"].append({
-                "template_id": tid, "template": tpl, "component": comp,
-                "cnt": cnt, "labeled_cnt": lc, "top_label": tl,
-            })
-        out = []
-        for f in fams.values():
-            cl = sorted(f["clusters"].values(),
-                        key=lambda c: -sum(t["cnt"] or 0
-                                           for t in c["templates"]))
-            f["clusters"] = cl
-            f["n_templates"] = sum(len(c["templates"]) for c in cl)
-            f["total_cnt"] = sum(t["cnt"] or 0 for c in cl
-                                 for t in c["templates"])
-            out.append(f)
-        out.sort(key=lambda f: -f["total_cnt"])
-        return {"families": out}
-    return _json_cached(("resp:ia-families",
-                         request.query_string.decode()), 300, _compute)
+    """Hierarchie familles -> clusters -> templates."""
+    return jsonify({"families": _ia_store()["families"]})
+
+
+@app.route("/api/ia/reload", methods=["POST"])
+def api_ia_reload():
+    """Rechargement immediat du store depuis Impala."""
+    try:
+        _ia_reload()
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+    return jsonify({"ok": True, "loaded_at": _ia["loaded_at"],
+                    "load_seconds": _ia["load_seconds"],
+                    "counts": _ia["counts"]})
 
 
 @app.route("/api/ia/eval")
 def api_ia_eval():
-    """Métriques réelles lues depuis les metrics.json du dépôt."""
+    """Metriques reelles lues depuis les metrics.json du depot."""
     files = {
         "anomaly": "ml/anomaly/metrics.json",
         "clustering": "ml/clustering/metrics.json",
@@ -1025,14 +1166,10 @@ def api_ia_eval():
     }
     out = {}
     for key, rel in files.items():
-        path = os.path.join(REPO_ROOT, rel)
-        if os.path.exists(path):
-            try:
-                with open(path, encoding="utf-8") as f:
-                    out[key] = json.load(f)
-            except Exception:
-                out[key] = None
-        else:
+        try:
+            with open(os.path.join(REPO_ROOT, rel), encoding="utf-8") as f:
+                out[key] = json.load(f)
+        except (OSError, ValueError):
             out[key] = None
     return jsonify(out)
 
@@ -1043,4 +1180,5 @@ def index():
 
 
 if __name__ == "__main__":
+    _ia_start_background()
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)), debug=False)

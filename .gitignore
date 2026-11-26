@@ -45,3 +45,6 @@ livrables/
 # Assistant retrieval index (regenerable)
 ml/assistant/index/
 ml/assistant/eval_results_partial.json
+
+# Captures du dashboard (non versionnees)
+dashboard/shots/

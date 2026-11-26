@@ -10,8 +10,13 @@ Pour chaque famille (bgl.template_clusters.family_id) :
     parquet clusters.parquet et a la table bgl.template_clusters ;
   - les noms sont enregistres dans families_metrics.json.
 
-Stage : all
-Env   : IMPALA_HOST, IMPALA_PORT, WEBHDFS_URL, GROQ_API_KEY, LLM_MODEL
+Stages :
+  all   : noms generes par le LLM (Groq)
+  reuse : noms repris de ml/clustering/families_metrics.json (depot),
+          associes par family_label (termes TF-IDF, deterministes) puis
+          par family_id ; aucun appel LLM. Utilise par le DAG.
+Env   : IMPALA_HOST, IMPALA_PORT, WEBHDFS_URL, GROQ_API_KEY, LLM_MODEL,
+        ML_METRICS_DIR
 """
 
 import json
@@ -29,17 +34,20 @@ sys.path.insert(0, os.path.join(HERE, "..", "templates"))
 sys.path.insert(0, os.path.join(HERE, "..", "assistant"))
 sys.path.insert(0, HERE)
 
-from train_iforest import impala_connect, webhdfs_write_file  # noqa: E402
+from train_iforest import (  # noqa: E402
+    impala_connect,
+    metrics_path,
+    webhdfs_write_file,
+)
 from drain_templates import webhdfs_download  # noqa: E402
 from cluster_templates import (  # noqa: E402
     HDFS_CLUSTERS_DIR,
     LOCAL_CLUSTERS,
     fetch_templates,
 )
-import assistant  # noqa: E402
 
 CLUSTERS_TABLE = "bgl.template_clusters"
-METRICS_PATH = os.path.join(HERE, "families_metrics.json")
+REFERENCE_METRICS = os.path.join(HERE, "families_metrics.json")
 TOP_N = 10
 
 STOPWORDS = frozenset("""
@@ -87,6 +95,7 @@ def name_family(family_id, family_label, top_templates):
             f"Templates les plus frequents :\n{body}"},
     ]
     try:
+        import assistant
         out = assistant.llm_chat(msgs)
     except Exception as e:
         print(f"[name] famille {family_id} : LLM en echec ({e})")
@@ -103,8 +112,20 @@ def name_family(family_id, family_label, top_templates):
     return name, desc
 
 
-def stage_all():
+def reference_names():
+    """Noms deja attribues (depot) : {family_label: info}, {id: info}."""
+    with open(REFERENCE_METRICS, encoding="utf-8") as f:
+        ref = json.load(f).get("families", [])
+    by_label = {str(r.get("family_label")): r for r in ref}
+    by_id = {int(r["family_id"]): r for r in ref}
+    return by_label, by_id
+
+
+def stage_all(reuse=False):
     t0 = time.time()
+    if reuse:
+        by_label, by_id = reference_names()
+        n_label = n_id = n_none = 0
     # clusters.parquet (family_id par template)
     local_in = os.path.join(tempfile.gettempdir(),
                             "bgl_template_clusters_in.parquet")
@@ -123,7 +144,19 @@ def stage_all():
         flabel = str(g["family_label"].iloc[0])
         top = (g.sort_values("cnt", ascending=False)
                .head(TOP_N)[["template", "cnt"]].values.tolist())
-        name, desc = name_family(int(fid), flabel, top)
+        if reuse:
+            r = by_label.get(flabel)
+            if r is not None:
+                n_label += 1
+            else:
+                r = by_id.get(int(fid))
+                n_id += r is not None
+                n_none += r is None
+            r = r or {}
+            name = r.get("family_name") or flabel
+            desc = r.get("family_description") or ""
+        else:
+            name, desc = name_family(int(fid), flabel, top)
         fam_info[int(fid)] = {
             "family_name": name,
             "family_description": desc,
@@ -161,14 +194,21 @@ def stage_all():
     )
     conn.close()
 
-    if os.path.exists(METRICS_PATH):
-        metrics = json.load(open(METRICS_PATH, encoding="utf-8"))
+    if reuse:
+        print(f"[name] reprise : {n_label} par libelle, {n_id} par id, "
+              f"{n_none} sans nom")
+    in_path = metrics_path("clustering", "families_metrics.json")
+    if os.path.exists(in_path):
+        with open(in_path, encoding="utf-8") as f:
+            metrics = json.load(f)
         for fam in metrics.get("families", []):
             info = fam_info.get(int(fam["family_id"]), {})
             fam["family_name"] = info.get("family_name", "")
             fam["family_description"] = info.get(
                 "family_description", "")
-        with open(METRICS_PATH, "w", encoding="utf-8") as f:
+        out_path = metrics_path("clustering", "families_metrics.json",
+                                write=True)
+        with open(out_path, "w", encoding="utf-8") as f:
             json.dump(metrics, f, indent=2, ensure_ascii=False,
                       default=str)
 
@@ -177,7 +217,8 @@ def stage_all():
 
 
 def main():
-    fam_info = stage_all()
+    reuse = len(sys.argv) > 1 and sys.argv[1] == "reuse"
+    fam_info = stage_all(reuse=reuse)
     for fid in sorted(fam_info):
         i = fam_info[fid]
         print(f"{fid:>3} | {i['family_name']:<35} | "

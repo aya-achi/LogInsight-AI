@@ -30,6 +30,7 @@ sys.path.insert(
 )
 from train_iforest import (  # noqa: E402
     impala_connect,
+    metrics_path,
     webhdfs_write_file,
 )
 
@@ -45,13 +46,6 @@ HDFS_CLUSTERS_DIR = os.environ.get(
 )
 LOCAL_CLUSTERS = os.path.join(
     tempfile.gettempdir(), "bgl_template_clusters.parquet"
-)
-METRICS_PATH = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "metrics.json"
-)
-ANOMALY_METRICS = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)),
-    "..", "anomaly", "metrics.json",
 )
 
 K_STEP = 5
@@ -225,9 +219,10 @@ def stage_cluster():
         ).head(10).to_dict("records"),
         "if_alerts_no_fatal": alert_clusters,
     }
-    with open(METRICS_PATH, "w", encoding="utf-8") as f:
+    out_path = metrics_path("clustering", write=True)
+    with open(out_path, "w", encoding="utf-8") as f:
         json.dump(metrics, f, indent=2, ensure_ascii=False, default=str)
-    print("[cluster] metriques -> ml/clustering/metrics.json")
+    print(f"[cluster] metriques -> {out_path}")
 
     # ---------- ecriture table Impala
     out = df[["template_id", "cluster_id"]].copy()
@@ -400,9 +395,10 @@ def _rbs_check(df):
 
 def _if_alert_clusters(df, labels):
     """Associe les 20 alertes IF (metrics.json module 1) a leur cluster."""
-    if not os.path.exists(ANOMALY_METRICS):
+    anomaly_metrics = metrics_path("anomaly")
+    if not os.path.exists(anomaly_metrics):
         return {"error": "ml/anomaly/metrics.json absent"}
-    with open(ANOMALY_METRICS, encoding="utf-8") as f:
+    with open(anomaly_metrics, encoding="utf-8") as f:
         am = json.load(f)
     alerts = am.get("top20_if_alerts_no_fatal", [])
     if not alerts:

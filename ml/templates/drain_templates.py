@@ -43,6 +43,7 @@ from train_iforest import (  # noqa: E402
     _http,
     _hdfs_url,
     impala_connect,
+    metrics_path,
     webhdfs_write_file,
 )
 
@@ -51,9 +52,6 @@ HDFS_DRAIN_DIR = "/data/bgl/ml/log_templates"
 HDFS_REGEX_DIR = "/data/bgl/ml/log_templates_regex"
 TEMPLATES_TABLE = "bgl.log_templates"
 REGEX_TABLE = "bgl.log_templates_regex"
-METRICS_PATH = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "metrics.json"
-)
 
 SIM_TH = 0.45
 DEPTH = 4
@@ -262,7 +260,8 @@ def stage_extract(parquet_dir):
     create_table(TEMPLATES_TABLE, HDFS_DRAIN_DIR)
     create_table(REGEX_TABLE, HDFS_REGEX_DIR)
 
-    with open(METRICS_PATH, "w", encoding="utf-8") as f:
+    with open(metrics_path("templates", write=True), "w",
+              encoding="utf-8") as f:
         json.dump(metrics, f, indent=2, ensure_ascii=False)
 
     print(

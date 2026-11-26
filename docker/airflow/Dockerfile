@@ -38,3 +38,8 @@ COPY requirements.txt /tmp/requirements.txt
 USER airflow
 
 RUN pip install --no-cache-dir -r /tmp/requirements.txt
+
+# drain3 0.9.11 epingle cachetools==4.2.1, incompatible avec les contraintes
+# Airflow (cachetools 7.x). drain3 n'utilise cachetools que si max_clusters
+# est defini (LRUCache, API inchangee) : installation sans dependances.
+RUN pip install --no-cache-dir --no-deps drain3==0.9.11

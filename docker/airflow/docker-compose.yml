@@ -146,7 +146,8 @@ services:
       timeout: 30s
       retries: 12
       start_period: 60s
-    mem_limit: 1024m
+    # 2,5 Go : les taches ML (Drain3, KMeans) tournent dans ce conteneur.
+    mem_limit: 2560m
     restart: unless-stopped
 
   airflow-dag-processor:
