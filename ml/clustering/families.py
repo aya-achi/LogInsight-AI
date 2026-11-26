@@ -53,6 +53,7 @@ from cluster_templates import (  # noqa: E402
     LOCAL_CLUSTERS,
     TEMPLATES_TABLE,
     fetch_templates,
+    rank_terms,
     refresh_templates_table,
     tokenize,
 )
@@ -140,8 +141,8 @@ def stage_all(frozen=False):
     for f in sorted(set(int(x) for x in clab)):
         m = (df["family_id"] == f).to_numpy()
         centroid = np.asarray(X[m].mean(axis=0)).ravel()
-        top = terms[np.argsort(centroid)[-TOP_TERMS_FAMILY:][::-1]]
-        fam_terms[f] = ", ".join(top.tolist())
+        fam_terms[f] = ", ".join(
+            rank_terms(centroid, terms, TOP_TERMS_FAMILY))
     df["family_label"] = df["family_id"].map(fam_terms)
 
     # stats par famille

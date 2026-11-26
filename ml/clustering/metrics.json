@@ -34,30 +34,30 @@
     150
   ],
   "silhouette_scores": {
-    "10": 0.10834755748510361,
+    "10": 0.10834755003452301,
     "15": 0.12445057183504105,
     "20": 0.17072491347789764,
     "25": 0.20975421369075775,
-    "30": 0.22049814462661743,
+    "30": 0.22049815952777863,
     "35": 0.25694048404693604,
-    "40": 0.2622860372066498,
-    "45": 0.2789638042449951,
-    "50": 0.31004804372787476,
+    "40": 0.2622860074043274,
+    "45": 0.2789638340473175,
+    "50": 0.31004807353019714,
     "55": 0.3216387629508972,
     "60": 0.33628737926483154,
     "65": 0.3387986719608307,
     "70": 0.3456326723098755,
     "75": 0.36239802837371826,
-    "80": 0.3795837461948395,
+    "80": 0.37958377599716187,
     "85": 0.3963710367679596,
     "90": 0.4074680507183075,
     "95": 0.42599809169769287,
     "100": 0.4344910681247711,
-    "105": 0.43553149700164795,
+    "105": 0.43553146719932556,
     "110": 0.4546375572681427,
     "115": 0.44278159737586975,
-    "120": 0.44892218708992004,
-    "125": 0.4734896421432495,
+    "120": 0.44892221689224243,
+    "125": 0.4734896123409271,
     "130": 0.4686338007450104,
     "135": 0.4709324836730957,
     "140": 0.46938884258270264,
@@ -454,7 +454,7 @@
       "total_cnt": 563489,
       "labeled_cnt": 0,
       "labeled_share": 0.0,
-      "top_terms": "exceptions, alignment, point, floating, xer, written, write, with"
+      "top_terms": "alignment, exceptions, point, floating"
     },
     {
       "cluster_id": 5,
@@ -462,7 +462,7 @@
       "total_cnt": 465211,
       "labeled_cnt": 0,
       "labeled_share": 0.0,
-      "top_terms": "dear, iar, kernel, integer, exceptions, alignment, detected, ras"
+      "top_terms": "dear, iar, kernel, integer, alignment, exceptions, detected, ras"
     },
     {
       "cluster_id": 54,
@@ -470,7 +470,7 @@
       "total_cnt": 216524,
       "labeled_cnt": 216226,
       "labeled_share": 0.998623709150025,
-      "top_terms": "tlb, interrupt, data, error, instruction, written, write, with"
+      "top_terms": "tlb, interrupt, data, error, instruction"
     },
     {
       "cluster_id": 100,
@@ -478,7 +478,7 @@
       "total_cnt": 201253,
       "labeled_cnt": 0,
       "labeled_share": 0.0,
-      "top_terms": "mask, ce, at, abnormally, xffffffff, xer, written, write"
+      "top_terms": "mask, ce, at"
     },
     {
       "cluster_id": 106,
@@ -494,7 +494,7 @@
       "total_cnt": 135096,
       "labeled_cnt": 0,
       "labeled_share": 0.0,
-      "top_terms": "microseconds, instance, the, correctable, rbs, single, maximum, handler"
+      "top_terms": "microseconds, instance, the, correctable, calls, handler, maximum, rbs"
     },
     {
       "cluster_id": 12,
@@ -510,7 +510,7 @@
       "total_cnt": 84253,
       "labeled_cnt": 0,
       "labeled_share": 0.0,
-      "top_terms": "source, assert, hit, function, expression, cpp, condition, int"
+      "top_terms": "assert, source, condition, cpp, expression, function, hit, idoproxydb"
     },
     {
       "cluster_id": 87,

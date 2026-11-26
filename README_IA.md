@@ -161,9 +161,27 @@ Tables après le run, comparées à celles construites à la main
 `log_templates` 493, `log_templates_regex` 3 253, `minute_templates`
 70 150, `template_clusters` 493 — **identiques**. Ligne à ligne,
 `template_clusters` a les mêmes `cluster_id`, `family_id`,
-`family_name`, `family_description` ; seuls diffèrent l'ordre des
-termes ex æquo de `family_label` (44 lignes, mêmes termes) et
-`top_terms` (281 lignes, voir Limites).
+`family_name`, `family_description` ; seuls différaient alors
+`family_label` (ordre des termes ex æquo) et `top_terms` (termes de
+poids nul), corrigés ensuite (voir « Termes des clusters »).
+
+### Termes des clusters (`top_terms`, `family_label`)
+
+Les listes de termes étaient prises par `np.argsort(...)[-n:]` : quand
+un cluster avait moins de 8 termes non nuls, la liste était complétée
+par des termes de poids nul, et l'ordre des ex æquo dépendait de la
+version de numpy (ex. « xer, written, write, with » sur l'hôte,
+« exec, executing, exit, exited » dans Airflow). `rank_terms`
+(`cluster_templates.py`) ne garde que les poids non nuls, triés par
+poids décroissant arrondi à 1e-6 puis par terme.
+
+Vérification (26/11/2026) : `template_clusters` régénérée sur l'hôte
+(scikit-learn 1.8.0) puis dans le conteneur Airflow (1.9.1) →
+**identique sur les 493 lignes et les 6 colonnes**. Par rapport à la
+table d'origine : mêmes `cluster_id`, `family_id`, `family_name`,
+`family_description` ; `top_terms` modifié sur 347 lignes (76 clusters
+ont désormais moins de 8 termes, 0 terme de poids nul) ;
+`family_label` réordonné pour 5 familles (mêmes termes).
 
 ## Dashboard : données IA en mémoire
 
@@ -201,10 +219,6 @@ démarrage attend la fin de ce chargement.
   pas une garantie. Chaque réponse affiche son SQL et son badge de
   vérification.
 - Rejeu **historique** du dataset via Kafka : pas du temps réel naturel.
-- **`top_terms` des clusters** : quand un cluster a moins de 8 termes
-  de poids non nul, les termes complétant la liste ont un poids nul et
-  leur choix dépend de l'ordre de tri des ex æquo (version de numpy) :
-  ils n'ont pas de sens (ex. « exec, executing, exit, exited »).
 - **Assistant** : test du 26/11 « Combien de minutes actives ont un
   anomaly_score supérieur au seuil le 1er décembre 2005 ? » → réponse
   « 1 » avec un seuil inventé de 0,7 (badge vérifié, car le nombre vient

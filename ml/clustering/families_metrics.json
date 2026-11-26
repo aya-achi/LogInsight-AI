@@ -34,7 +34,7 @@
       "n_templates": 17,
       "total_cnt": 1780694,
       "labeled_cnt": 0,
-      "family_label": "core, generated, files, for",
+      "family_label": "core, files, generated, for",
       "labeled_share": 0.0,
       "family_name": "Génération de fichiers core",
       "family_description": "Ces logs indiquent la création et la gestion des fichiers core ainsi que la configuration du cœur du processeur."
@@ -154,7 +154,7 @@
       "n_templates": 22,
       "total_cnt": 56538,
       "labeled_cnt": 32553,
-      "family_label": "failed, training, got, wanted",
+      "family_label": "failed, got, training, wanted",
       "labeled_share": 0.575772047118752,
       "family_name": "Échecs de montage et accès fichiers",
       "family_description": "Echecs de montage Lustre/NFS, erreurs ciod chdir (Permission denied, No such file or directory) et echecs d'entrainement de liens rts (link training failed, wanted/got). Label dominant KERNMNTF."
@@ -204,7 +204,7 @@
       "n_templates": 19,
       "total_cnt": 5214,
       "labeled_cnt": 1742,
-      "family_label": "fpr, round, minus, plus",
+      "family_label": "fpr, minus, plus, round",
       "labeled_share": 0.33410049865746066,
       "family_name": "Alertes microchargeur et câblage",
       "family_description": "Ces logs signalent des assertions du microloader, des problèmes de câblage ou de connexion JTAG, ainsi que des erreurs liées aux registres flottants (fpr, round, minus, plus) et aux modules DDR."
@@ -214,7 +214,7 @@
       "n_templates": 4,
       "total_cnt": 4771,
       "labeled_cnt": 0,
-      "family_label": "purpose, registers, special, general",
+      "family_label": "purpose, registers, general, special",
       "labeled_share": 0.0,
       "family_name": "Registres de processeur",
       "family_description": "Logs détaillant l'état et l'utilisation des registres généraux et spéciaux du processeur BlueGene/L."
@@ -264,7 +264,7 @@
       "n_templates": 5,
       "total_cnt": 226,
       "labeled_cnt": 225,
-      "family_label": "mailboxmonitor, lib_ido_error, servicemailboxes, socket",
+      "family_label": "lib_ido_error, mailboxmonitor, servicemailboxes, socket",
       "labeled_share": 0.995575221238938,
       "family_name": "Erreurs de socket et I/O",
       "family_description": "Ces logs signalent des échecs de communication entre les services de messagerie et les sockets, incluant des fermetures inattendues, des dépassements de délai et des pertes de connexion sur les nœuds."

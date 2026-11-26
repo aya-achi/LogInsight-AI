@@ -237,6 +237,18 @@ def stage_cluster():
     return metrics
 
 
+def rank_terms(weights, terms, n):
+    """n termes de plus fort poids, poids nuls exclus.
+
+    Tri par poids decroissant (arrondi a 1e-6 pour absorber les ecarts
+    de calcul flottant entre versions), puis par terme : le resultat ne
+    depend pas de l'ordre de tri des ex aequo de numpy.
+    """
+    idx = np.flatnonzero(weights > 0)
+    order = np.lexsort((terms[idx], -np.round(weights[idx], 6)))
+    return terms[idx[order[:n]]].tolist()
+
+
 def _top_terms(X, labels, k, terms):
     """Top termes par cluster = moyenne tfidf la plus forte."""
     out = {}
@@ -246,8 +258,7 @@ def _top_terms(X, labels, k, terms):
             out[c] = ""
             continue
         centroid = np.asarray(X[mask].mean(axis=0)).ravel()
-        top = terms[np.argsort(centroid)[-TOP_TERMS:][::-1]]
-        out[c] = ", ".join(top.tolist())
+        out[c] = ", ".join(rank_terms(centroid, terms, TOP_TERMS))
     return out
 
 
